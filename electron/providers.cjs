@@ -51,7 +51,23 @@ const PROVIDER_DEFAULTS = {
   },
 }
 
-function cleanModelOutput(text) {
+const PLAIN_TEXT_PROFILES = new Set(['email', 'grammar', 'concise', 'professional'])
+
+function stripMarkdownForPlainText(text) {
+  let out = String(text || '')
+  // Strip **bold**, __bold__, *italic*, _italic_, and `inline code`
+  out = out.replace(/\*\*([^*]+)\*\*/g, '$1')
+  out = out.replace(/__([^_]+)__/g, '$1')
+  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2')
+  out = out.replace(/`([^`\n]+)`/g, '$1')
+  // Strip markdown heading prefixes like "### "
+  out = out.replace(/^\s{0,3}#{1,6}\s+/gm, '')
+  // Clean up any leftover lone double asterisks
+  out = out.replace(/\*\*/g, '')
+  return out.trim()
+}
+
+function cleanModelOutput(text, profileId) {
   let out = String(text || '').trim()
   // Strip outer triple-backtick wrapper if a model wrapped the whole prompt
   const fenced = out.match(/^```(?:\w+)?\r?\n([\s\S]*?)\r?\n```$/)
@@ -59,6 +75,9 @@ function cleanModelOutput(text) {
   // Strip wrapping double quotes if the entire response is quoted
   if (out.length > 2 && out.startsWith('"') && out.endsWith('"') && !out.slice(1, -1).includes('"')) {
     out = out.slice(1, -1).trim()
+  }
+  if (profileId && PLAIN_TEXT_PROFILES.has(profileId)) {
+    out = stripMarkdownForPlainText(out)
   }
   return out
 }
@@ -340,7 +359,7 @@ async function enhanceText({ text, profile, providerConfig }) {
   }
 
   return {
-    result,
+    result: cleanModelOutput(result, profile?.id),
     providerId,
     model: usedModel,
   }
@@ -397,6 +416,7 @@ async function testProvider(providerId, cfg) {
 module.exports = {
   PROVIDER_DEFAULTS,
   cleanModelOutput,
+  stripMarkdownForPlainText,
   pickBestChatModel,
   localRuleEnhance,
   listOllamaModels,

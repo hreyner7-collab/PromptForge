@@ -17,9 +17,15 @@ test('detectProfileForApp routes coding apps to the right profiles', () => {
   assert.equal(detectProfileForApp({ processName: 'notepad.exe', windowTitle: 'notes.txt' }, 'grammar'), 'grammar')
 })
 
-test('cleanModelOutput strips wrapping code fences and quotes', () => {
+test('cleanModelOutput strips wrapping code fences, quotes, and markdown for email/writing profiles', () => {
   assert.equal(cleanModelOutput('```markdown\nGoal: Fix bug.\n```'), 'Goal: Fix bug.')
   assert.equal(cleanModelOutput('"Fix login flow"'), 'Fix login flow')
+  assert.equal(
+    cleanModelOutput('**Subject:** Meeting Tomorrow\n\nHi **Alex**,\n\nSee you *soon*.', 'email'),
+    'Subject: Meeting Tomorrow\n\nHi Alex,\n\nSee you soon.',
+  )
+  // Coding profiles keep markdown intact
+  assert.equal(cleanModelOutput('Use **strict** mode', 'claude-code'), 'Use **strict** mode')
 })
 
 test('localRuleEnhance formats Claude Code, Bug Fix, and Email prompts cleanly', () => {
