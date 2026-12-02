@@ -11,6 +11,11 @@ const { cleanModelOutput, pickBestChatModel, localRuleEnhance, enhanceText, PROV
 const { JsonStore } = require('../electron/store.cjs')
 const { compareVersions, parseLatestRelease } = require('../electron/updater.cjs')
 const { inspectProject, buildProjectContextBlock } = require('../electron/projects.cjs')
+const {
+  extractUserRequestText,
+  searchAntigravityConversations,
+  buildConversationContextBlock,
+} = require('../electron/antigravity.cjs')
 
 test('detectProfileForApp routes coding apps to the right profiles', () => {
   assert.equal(detectProfileForApp({ processName: 'Antigravity.exe', windowTitle: 'Workspace' }), 'antigravity')
@@ -107,6 +112,39 @@ test('inspectProject extracts real app name, stack, commits, and builds context 
   assert.match(block, /Project Name: PromptForge/)
   assert.match(block, /Tech Stack:.*Electron/)
   assert.match(block, /add auto updater to settings/)
+})
+
+test('antigravity conversation search parses transcripts and matches by ID or topic', () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-ag-brain-'))
+  try {
+    const id = '4058b52e-3fed-458d-9f40-62e3bb90ce1c'
+    const logDir = path.join(tmpBrain, id, '.system_generated', 'logs')
+    fs.mkdirSync(logDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(logDir, 'transcript.jsonl'),
+      JSON.stringify({
+        type: 'USER_INPUT',
+        created_at: '2026-12-02T14:00:00Z',
+        content: '<USER_REQUEST>\nBuild PromptForge auto updater\n</USER_REQUEST>',
+      }) + '\n',
+      'utf8',
+    )
+
+    assert.equal(extractUserRequestText('<USER_REQUEST>\n  hello world \n</USER_REQUEST>'), 'hello world')
+
+    const byId = searchAntigravityConversations('4058b52e', { brainDir: tmpBrain })
+    assert.equal(byId.length, 1)
+    assert.equal(byId[0].id, id)
+    assert.match(byId[0].title, /Build PromptForge auto updater/)
+
+    const byTopic = searchAntigravityConversations('auto updater', { brainDir: tmpBrain })
+    assert.equal(byTopic.length, 1)
+
+    const ctx = buildConversationContextBlock(byId[0])
+    assert.match(ctx, /conversation:\/\/4058b52e-3fed-458d-9f40-62e3bb90ce1c/)
+  } finally {
+    fs.rmSync(tmpBrain, { recursive: true, force: true })
+  }
 })
 
 test('JsonStore persists config, custom profiles, and history', () => {

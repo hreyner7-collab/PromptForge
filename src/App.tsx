@@ -24,13 +24,15 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  Search,
+  MessageSquare,
 } from 'lucide-react'
-import type { AppState, Profile, UpdateInfo, UpdateProgress } from './types'
+import type { AntigravityConversation, AppState, Profile, UpdateInfo, UpdateProgress } from './types'
 import { DiffView } from './components/DiffView'
 import { QuickPanel } from './components/QuickPanel'
 import { ResultPopover } from './components/ResultPopover'
 
-type Tab = 'enhance' | 'projects' | 'profiles' | 'providers' | 'history' | 'settings'
+type Tab = 'enhance' | 'projects' | 'antigravity' | 'profiles' | 'providers' | 'history' | 'settings'
 
 const SAMPLE_PROMPTS: Record<string, string> = {
   'claude-code': 'add dark mode toggle to settings page and save it in localstorage make sure tests pass',
@@ -65,6 +67,12 @@ export const App: React.FC = () => {
   const [scanningProjects, setScanningProjects] = useState(false)
   const [projectQuery, setProjectQuery] = useState('')
 
+  // Antigravity Conversation ID search state
+  const [agQuery, setAgQuery] = useState('')
+  const [agConversations, setAgConversations] = useState<AntigravityConversation[]>([])
+  const [agLoading, setAgLoading] = useState(false)
+  const [copiedId, setCopiedId] = useState('')
+
   // Auto-updater state
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
@@ -82,7 +90,7 @@ export const App: React.FC = () => {
       document.documentElement.className = s.config.theme || 'dark'
     })
     const offTab = window.promptforge.onNavigateTab((t) => {
-      if (['enhance', 'projects', 'profiles', 'providers', 'history', 'settings'].includes(t)) {
+      if (['enhance', 'projects', 'antigravity', 'profiles', 'providers', 'history', 'settings'].includes(t)) {
         setTab(t as Tab)
       }
     })
@@ -99,6 +107,23 @@ export const App: React.FC = () => {
       offProg()
     }
   }, [])
+
+  useEffect(() => {
+    if (tab !== 'antigravity') return
+    let cancelled = false
+    setAgLoading(true)
+    window.promptforge
+      .searchAntigravityConversations(agQuery)
+      .then((list) => {
+        if (!cancelled) setAgConversations(list)
+      })
+      .finally(() => {
+        if (!cancelled) setAgLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tab, agQuery])
 
   if (!state) return null
   if (mode === 'panel') return <QuickPanel state={state} />
@@ -295,6 +320,12 @@ export const App: React.FC = () => {
               </span>
             )}
           </button>
+          <button
+            className={`nav-item ${tab === 'antigravity' ? 'active' : ''}`}
+            onClick={() => setTab('antigravity')}
+          >
+            <Search size={16} /> Antigravity IDs
+          </button>
           <button className={`nav-item ${tab === 'profiles' ? 'active' : ''}`} onClick={() => setTab('profiles')}>
             <Layers size={16} /> Profiles
           </button>
@@ -404,6 +435,25 @@ export const App: React.FC = () => {
                   </button>
                 ))}
               </div>
+
+              {state.config.activeConversationId && (
+                <div
+                  className="status-banner ok"
+                  style={{ padding: '7px 12px', fontSize: 12 }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <MessageSquare size={14} />
+                    Linked Antigravity Conversation:{' '}
+                    <kbd>{state.config.activeConversationId}</kbd>
+                  </span>
+                  <button
+                    className="btn sm"
+                    onClick={() => window.promptforge.updateConfig({ activeConversationId: null })}
+                  >
+                    Unlink
+                  </button>
+                </div>
+              )}
 
               {enhanceErr && (
                 <div className="status-banner err">
@@ -661,6 +711,122 @@ export const App: React.FC = () => {
                             <Trash2 size={12} />
                           </button>
                         </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'antigravity' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">Antigravity Conversation ID Search</h1>
+                  <p className="page-subtitle">
+                    Search your local Antigravity chats by Conversation ID (UUID) or topic, copy IDs in one click, or
+                    attach a conversation as context for your next prompt.
+                  </p>
+                </div>
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    setAgLoading(true)
+                    try {
+                      setAgConversations(await window.promptforge.searchAntigravityConversations(agQuery))
+                    } finally {
+                      setAgLoading(false)
+                    }
+                  }}
+                >
+                  {agLoading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Refresh
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <input
+                  className="field"
+                  placeholder="Paste full/partial Conversation ID (e.g. 4058b52e...) or search by topic..."
+                  value={agQuery}
+                  onChange={(e) => setAgQuery(e.target.value)}
+                />
+                <span style={{ fontSize: 12, color: 'var(--text-subtle)', whiteSpace: 'nowrap' }}>
+                  {agConversations.length} chat{agConversations.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              {agLoading && agConversations.length === 0 ? (
+                <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-muted)' }}>
+                  <Loader2 size={15} className="spin" /> Scanning local Antigravity conversations...
+                </div>
+              ) : agConversations.length === 0 ? (
+                <div className="card" style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                  No matching Antigravity conversations found in <code>~/.gemini/antigravity/brain</code>.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {agConversations.map((conv) => {
+                    const isLinked = state.config.activeConversationId === conv.id
+                    return (
+                      <div
+                        key={conv.id}
+                        className="card"
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          borderColor: isLinked ? 'var(--accent)' : undefined,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                          <strong style={{ fontSize: 14 }}>{conv.title}</strong>
+                          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                            <button
+                              className="btn sm"
+                              onClick={async () => {
+                                await window.promptforge.copyText(conv.id)
+                                setCopiedId(conv.id)
+                                setTimeout(() => setCopiedId(''), 1200)
+                              }}
+                            >
+                              {copiedId === conv.id ? <Check size={12} /> : <Copy size={12} />}
+                              {copiedId === conv.id ? 'Copied ID' : 'Copy ID'}
+                            </button>
+                            <button
+                              className={`btn sm ${isLinked ? 'primary' : ''}`}
+                              onClick={() => {
+                                window.promptforge.updateConfig({
+                                  activeConversationId: isLinked ? null : conv.id,
+                                })
+                                if (!isLinked) setTab('enhance')
+                              }}
+                            >
+                              {isLinked ? 'Linked Context' : 'Use as Context'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
+                          <kbd>{conv.id}</kbd>
+                          <span style={{ color: 'var(--text-subtle)' }}>
+                            {conv.messageCount} turn{conv.messageCount === 1 ? '' : 's'}
+                          </span>
+                          {conv.updatedAt && (
+                            <span style={{ color: 'var(--text-subtle)' }}>
+                              Updated {new Date(conv.updatedAt).toLocaleString()}
+                            </span>
+                          )}
+                          {conv.artifacts.length > 0 && (
+                            <span className="badge">{conv.artifacts.length} artifact(s)</span>
+                          )}
+                        </div>
+
+                        {conv.recentMessages.length > 1 && (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            <strong>Latest message:</strong> {conv.recentMessages[conv.recentMessages.length - 1]}
+                          </div>
+                        )}
                       </div>
                     )
                   })}

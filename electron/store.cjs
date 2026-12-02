@@ -20,6 +20,7 @@ function buildDefaultConfig() {
     providers,
     activeProfileId: 'claude-code',
     activeProjectId: null,
+    activeConversationId: null,
     projects: [],
     autoDetectCodingApp: true,
     autoCheckUpdates: true,
@@ -66,6 +67,7 @@ class JsonStore {
         providers: mergedProviders,
         projects: Array.isArray(parsed.projects) ? parsed.projects : [],
         activeProjectId: parsed.activeProjectId || null,
+        activeConversationId: parsed.activeConversationId || null,
         customProfiles: Array.isArray(parsed.customProfiles) ? parsed.customProfiles : [],
         profileOverrides: parsed.profileOverrides && typeof parsed.profileOverrides === 'object' ? parsed.profileOverrides : {},
       }

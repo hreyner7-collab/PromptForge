@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('promptforge', {
   addProjectFolder: () => ipcRenderer.invoke('pf:add-project-folder'),
   refreshProject: (id) => ipcRenderer.invoke('pf:refresh-project', id),
   removeProject: (id) => ipcRenderer.invoke('pf:remove-project', id),
+  searchAntigravityConversations: (query) => ipcRenderer.invoke('pf:search-ag-conversations', query),
+  getAntigravityConversation: (id) => ipcRenderer.invoke('pf:get-ag-conversation', id),
   checkForUpdates: () => ipcRenderer.invoke('pf:check-for-updates'),
   installUpdate: (downloadUrl, assetName) => ipcRenderer.invoke('pf:install-update', { downloadUrl, assetName }),
   windowControl: (action) => ipcRenderer.invoke('pf:window-control', action),

@@ -39,12 +39,25 @@ export interface ProjectInfo {
   manual?: boolean
 }
 
+export interface AntigravityConversation {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  mtimeMs: number
+  messageCount: number
+  recentMessages: string[]
+  artifacts: string[]
+  path: string
+}
+
 export interface AppConfig {
   theme: 'dark' | 'light'
   activeProvider: string
   providers: Record<string, ProviderEntry>
   activeProfileId: string
   activeProjectId: string | null
+  activeConversationId: string | null
   projects: ProjectInfo[]
   autoDetectCodingApp: boolean
   autoCheckUpdates: boolean
@@ -136,6 +149,8 @@ declare global {
       addProjectFolder: () => Promise<ProjectInfo | null>
       refreshProject: (id: string) => Promise<ProjectInfo | null>
       removeProject: (id: string) => Promise<ProjectInfo[]>
+      searchAntigravityConversations: (query?: string) => Promise<AntigravityConversation[]>
+      getAntigravityConversation: (id: string) => Promise<AntigravityConversation | null>
       testProvider: (
         providerId: string,
         cfg: ProviderEntry,

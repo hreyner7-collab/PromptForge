@@ -22,6 +22,11 @@ const { detectProfileForApp } = require('./profiles.cjs')
 const { getForegroundAppInfo, sendCopyShortcut, focusAndPaste } = require('./win-automation.cjs')
 const { checkForUpdates, downloadUpdateInstaller, launchInstallerAndQuit } = require('./updater.cjs')
 const { scanForProjects, inspectProject, buildProjectContextBlock } = require('./projects.cjs')
+const {
+  searchAntigravityConversations,
+  getAntigravityConversation,
+  buildConversationContextBlock,
+} = require('./antigravity.cjs')
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -256,7 +261,13 @@ async function enhanceSelectedTextFlow() {
     : cfg.activeProfileId
   const profile = store.getProfile(profileId)
   const activeProject = store.getActiveProject()
-  const projectContext = activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : ''
+  const activeConv = cfg.activeConversationId ? getAntigravityConversation(cfg.activeConversationId) : null
+  const projectContext = [
+    activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : '',
+    activeConv ? buildConversationContextBlock(activeConv) : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
 
   const pop = createPopoverWindow()
   positionWindowNearCursor(pop, 620, 430)
@@ -426,7 +437,13 @@ function setupIpc() {
         : projectId
           ? (cfg.projects || []).find((p) => p.id === projectId) || null
           : store.getActiveProject()
-    const projectContext = activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : ''
+    const activeConv = cfg.activeConversationId ? getAntigravityConversation(cfg.activeConversationId) : null
+    const projectContext = [
+      activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : '',
+      activeConv ? buildConversationContextBlock(activeConv) : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
 
     const out = await enhanceText({
       text,
@@ -494,6 +511,14 @@ function setupIpc() {
     const list = store.removeProject(id)
     broadcastState()
     return list
+  })
+
+  ipcMain.handle('pf:search-ag-conversations', (_e, query) => {
+    return searchAntigravityConversations(query)
+  })
+
+  ipcMain.handle('pf:get-ag-conversation', (_e, id) => {
+    return getAntigravityConversation(id)
   })
 
   ipcMain.handle('pf:test-provider', async (_e, { providerId, cfg }) => {
