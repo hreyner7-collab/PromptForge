@@ -46,16 +46,21 @@ class JsonStore {
     try {
       if (!fs.existsSync(this.configPath)) return defaults
       const parsed = JSON.parse(fs.readFileSync(this.configPath, 'utf8'))
+      const mergedProviders = Object.fromEntries(
+        Object.keys(defaults.providers).map((k) => [
+          k,
+          { ...defaults.providers[k], ...(parsed.providers?.[k] || {}) },
+        ]),
+      )
+      // Auto-migrate retired Groq default model to current active default
+      if (mergedProviders.groq?.model === 'llama-3.3-70b-versatile') {
+        mergedProviders.groq.model = defaults.providers.groq.model
+      }
       return {
         ...defaults,
         ...parsed,
         shortcuts: { ...defaults.shortcuts, ...(parsed.shortcuts || {}) },
-        providers: Object.fromEntries(
-          Object.keys(defaults.providers).map((k) => [
-            k,
-            { ...defaults.providers[k], ...(parsed.providers?.[k] || {}) },
-          ]),
-        ),
+        providers: mergedProviders,
         customProfiles: Array.isArray(parsed.customProfiles) ? parsed.customProfiles : [],
         profileOverrides: parsed.profileOverrides && typeof parsed.profileOverrides === 'object' ? parsed.profileOverrides : {},
       }

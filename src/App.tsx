@@ -104,7 +104,7 @@ export const App: React.FC = () => {
   }
 
   const updateProviderField = (providerId: string, field: 'baseUrl' | 'model' | 'apiKey', value: string) => {
-    window.promptforge.updateConfig({
+    const patch: Record<string, any> = {
       providers: {
         ...state.config.providers,
         [providerId]: {
@@ -112,7 +112,12 @@ export const App: React.FC = () => {
           [field]: value,
         },
       },
-    })
+    }
+    // Zero-setup UX: pasting an API key automatically activates that provider
+    if (field === 'apiKey' && value.trim().length > 8) {
+      patch.activeProvider = providerId
+    }
+    window.promptforge.updateConfig(patch)
   }
 
   const handleTestProvider = async (providerId: string) => {
@@ -530,7 +535,7 @@ export const App: React.FC = () => {
                         <>
                           {meta.needsKey && (
                             <label className="field-label">
-                              API Key (stored locally only)
+                              API Key (paste key — activates automatically)
                               <input
                                 type="password"
                                 className="field"
@@ -540,36 +545,64 @@ export const App: React.FC = () => {
                               />
                             </label>
                           )}
-                          <label className="field-label">
-                            Model
-                            {id === 'ollama' && ollamaModels.length > 0 ? (
-                              <select
-                                className="field"
-                                value={cfg.model || ollamaModels[0]}
-                                onChange={(e) => updateProviderField(id, 'model', e.target.value)}
-                              >
-                                {ollamaModels.map((m) => (
-                                  <option key={m} value={m}>
-                                    {m}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <input
-                                className="field"
-                                value={cfg.model || ''}
-                                onChange={(e) => updateProviderField(id, 'model', e.target.value)}
-                              />
-                            )}
-                          </label>
-                          <label className="field-label">
-                            Base URL
-                            <input
-                              className="field"
-                              value={cfg.baseUrl || ''}
-                              onChange={(e) => updateProviderField(id, 'baseUrl', e.target.value)}
-                            />
-                          </label>
+                          {meta.needsKey ? (
+                            <details style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                              <summary style={{ cursor: 'pointer', userSelect: 'none' }}>
+                                Advanced (Model: <strong style={{ color: 'var(--text)' }}>{cfg.model}</strong>)
+                              </summary>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                                <label className="field-label">
+                                  Model
+                                  <input
+                                    className="field"
+                                    value={cfg.model || ''}
+                                    onChange={(e) => updateProviderField(id, 'model', e.target.value)}
+                                  />
+                                </label>
+                                <label className="field-label">
+                                  Base URL
+                                  <input
+                                    className="field"
+                                    value={cfg.baseUrl || ''}
+                                    onChange={(e) => updateProviderField(id, 'baseUrl', e.target.value)}
+                                  />
+                                </label>
+                              </div>
+                            </details>
+                          ) : (
+                            <>
+                              <label className="field-label">
+                                Model
+                                {id === 'ollama' && ollamaModels.length > 0 ? (
+                                  <select
+                                    className="field"
+                                    value={cfg.model || ollamaModels[0]}
+                                    onChange={(e) => updateProviderField(id, 'model', e.target.value)}
+                                  >
+                                    {ollamaModels.map((m) => (
+                                      <option key={m} value={m}>
+                                        {m}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    className="field"
+                                    value={cfg.model || ''}
+                                    onChange={(e) => updateProviderField(id, 'model', e.target.value)}
+                                  />
+                                )}
+                              </label>
+                              <label className="field-label">
+                                Base URL
+                                <input
+                                  className="field"
+                                  value={cfg.baseUrl || ''}
+                                  onChange={(e) => updateProviderField(id, 'baseUrl', e.target.value)}
+                                />
+                              </label>
+                            </>
+                          )}
                         </>
                       )}
 

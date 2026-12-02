@@ -15,7 +15,7 @@ No subscription. No account required. No paywall. Free forever.
 - **100% Free Forever AI Backends**
   - **Ollama (Local & Offline)** — Auto-detects installed local models (`http://127.0.0.1:11434`), zero API key needed
   - **Google Gemini (Free Tier)** — `gemini-2.5-flash` via Google AI Studio
-  - **Groq (Free Tier)** — Ultra-fast `llama-3.3-70b-versatile`
+  - **Groq (Free Tier)** — Ultra-fast `openai/gpt-oss-120b` (just paste your free API key, auto-discovers fallback models if Groq updates its catalog)
   - **OpenRouter (Free Models)** — `:free` models at `$0`
   - **Custom OpenAI-Compatible** — LM Studio, vLLM, DeepSeek, etc.
   - **Instant Offline Formatter** — Works out of the box with zero setup before you configure an AI provider
@@ -26,7 +26,7 @@ No subscription. No account required. No paywall. Free forever.
 
 ## Download (Windows Installer)
 
-Download the latest **`PromptForge-Setup-1.0.0.exe`** from the [GitHub Releases](https://github.com/hreyner7-collab/PromptForge/releases) page and run it.
+Download the latest **`PromptForge-Setup-1.0.1.exe`** from the [GitHub Releases](https://github.com/hreyner7-collab/PromptForge/releases) page and run it.
 
 ## Build from Source
 

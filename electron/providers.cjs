@@ -1,6 +1,22 @@
 'use strict'
 
 const PROVIDER_DEFAULTS = {
+  groq: {
+    label: 'Groq (Free Tier — Ultra Fast)',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'openai/gpt-oss-120b',
+    needsKey: true,
+    signupUrl: 'https://console.groq.com/keys',
+    note: 'Just paste your free Groq API key — no other setup needed. Sub-second responses with GPT-OSS 120B.',
+  },
+  gemini: {
+    label: 'Google Gemini (Free Tier)',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-2.5-flash',
+    needsKey: true,
+    signupUrl: 'https://aistudio.google.com/apikey',
+    note: 'Just paste your free Google AI Studio key — fast & high quality for coding prompts.',
+  },
   ollama: {
     label: 'Ollama (100% Free Local)',
     baseUrl: 'http://127.0.0.1:11434',
@@ -9,29 +25,13 @@ const PROVIDER_DEFAULTS = {
     signupUrl: 'https://ollama.com/download',
     note: 'Runs 100% locally on your PC. Zero API key, zero cost, complete privacy.',
   },
-  gemini: {
-    label: 'Google Gemini (Free Tier)',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',
-    needsKey: true,
-    signupUrl: 'https://aistudio.google.com/apikey',
-    note: 'Generous free tier from Google AI Studio. Fast & high quality for coding prompts.',
-  },
-  groq: {
-    label: 'Groq (Free Tier — Ultra Fast)',
-    baseUrl: 'https://api.groq.com/openai/v1',
-    model: 'llama-3.3-70b-versatile',
-    needsKey: true,
-    signupUrl: 'https://console.groq.com/keys',
-    note: 'Free tier with sub-second responses using Llama 3.3 70B.',
-  },
   openrouter: {
     label: 'OpenRouter (Free Models)',
     baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'meta-llama/llama-3.3-70b-instruct:free',
+    model: 'openrouter/free',
     needsKey: true,
     signupUrl: 'https://openrouter.ai/keys',
-    note: 'Use any :free model on OpenRouter at $0 cost.',
+    note: 'Just paste your OpenRouter key — auto-routes to active $0 free models.',
   },
   'openai-compatible': {
     label: 'Custom OpenAI-Compatible',
@@ -206,6 +206,37 @@ async function callGemini({ apiKey, baseUrl, model, systemPrompt, userText }) {
   return cleanModelOutput(text)
 }
 
+function pickBestChatModel(modelIds) {
+  const blocked = /whisper|guard|safeguard|orpheus|tts|embed|moderation|audio|vision-preview/i
+  const candidates = (modelIds || []).filter((id) => typeof id === 'string' && !blocked.test(id))
+  const preferred = [
+    /^openai\/gpt-oss-120b$/i,
+    /^openai\/gpt-oss-20b$/i,
+    /qwen/i,
+    /llama/i,
+    /gemma/i,
+  ]
+  for (const rx of preferred) {
+    const hit = candidates.find((id) => rx.test(id))
+    if (hit) return hit
+  }
+  return candidates[0] || null
+}
+
+async function discoverOpenAICompatibleModel(baseUrl, apiKey) {
+  try {
+    const headers = {}
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+    const res = await fetchWithTimeout(`${baseUrl}/models`, { method: 'GET', headers }, 5000)
+    if (!res.ok) return null
+    const data = await res.json()
+    const ids = Array.isArray(data?.data) ? data.data.map((m) => m.id) : []
+    return pickBestChatModel(ids)
+  } catch {
+    return null
+  }
+}
+
 async function callOpenAICompatible({ providerId, apiKey, baseUrl, model, systemPrompt, userText }) {
   const defaults = PROVIDER_DEFAULTS[providerId] || PROVIDER_DEFAULTS['openai-compatible']
   if (defaults.needsKey && !apiKey) {
@@ -218,18 +249,40 @@ async function callOpenAICompatible({ providerId, apiKey, baseUrl, model, system
     headers['HTTP-Referer'] = 'https://github.com/hreyner7-collab/PromptForge'
     headers['X-Title'] = 'PromptForge'
   }
-  const res = await fetchWithTimeout(`${root}/chat/completions`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: model || defaults.model,
-      temperature: 0.25,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userText },
-      ],
-    }),
-  })
+
+  const send = async (chosenModel) =>
+    fetchWithTimeout(`${root}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: chosenModel,
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userText },
+        ],
+      }),
+    })
+
+  let chosenModel = model || defaults.model
+  let res = await send(chosenModel)
+
+  // Auto-recover if a provider retires/renames its default model
+  if (!res.ok && (res.status === 400 || res.status === 404)) {
+    const errBody = await res.text().catch(() => '')
+    if (/model_not_found|decommissioned|does not exist|not found/i.test(errBody)) {
+      const discovered = await discoverOpenAICompatibleModel(root, apiKey)
+      if (discovered && discovered !== chosenModel) {
+        chosenModel = discovered
+        res = await send(chosenModel)
+      } else {
+        throw new Error(`${defaults.label} error (${res.status}): ${errBody.slice(0, 240)}`)
+      }
+    } else {
+      throw new Error(`${defaults.label} error (${res.status}): ${errBody.slice(0, 240)}`)
+    }
+  }
+
   if (!res.ok) {
     const body = await res.text().catch(() => '')
     throw new Error(`${defaults.label} error (${res.status}): ${body.slice(0, 240)}`)
@@ -237,7 +290,7 @@ async function callOpenAICompatible({ providerId, apiKey, baseUrl, model, system
   const data = await res.json()
   const text = data?.choices?.[0]?.message?.content || ''
   if (!text) throw new Error(`${defaults.label} returned an empty response.`)
-  return cleanModelOutput(text)
+  return { text: cleanModelOutput(text), model: chosenModel }
 }
 
 async function enhanceText({ text, profile, providerConfig }) {
@@ -257,6 +310,7 @@ async function enhanceText({ text, profile, providerConfig }) {
 
   const systemPrompt = profile?.systemPrompt || 'Improve clarity and preserve meaning. Output only the rewritten text.'
   let result = ''
+  let usedModel = cfg.model || PROVIDER_DEFAULTS[providerId]?.model || 'unknown'
   if (providerId === 'ollama') {
     result = await callOllama({
       baseUrl: cfg.baseUrl || PROVIDER_DEFAULTS.ollama.baseUrl,
@@ -273,7 +327,7 @@ async function enhanceText({ text, profile, providerConfig }) {
       userText: trimmed,
     })
   } else {
-    result = await callOpenAICompatible({
+    const out = await callOpenAICompatible({
       providerId,
       apiKey: cfg.apiKey,
       baseUrl: cfg.baseUrl || PROVIDER_DEFAULTS[providerId]?.baseUrl,
@@ -281,12 +335,14 @@ async function enhanceText({ text, profile, providerConfig }) {
       systemPrompt,
       userText: trimmed,
     })
+    result = out.text
+    usedModel = out.model
   }
 
   return {
     result,
     providerId,
-    model: cfg.model || PROVIDER_DEFAULTS[providerId]?.model || 'unknown',
+    model: usedModel,
   }
 }
 
@@ -341,6 +397,7 @@ async function testProvider(providerId, cfg) {
 module.exports = {
   PROVIDER_DEFAULTS,
   cleanModelOutput,
+  pickBestChatModel,
   localRuleEnhance,
   listOllamaModels,
   enhanceText,

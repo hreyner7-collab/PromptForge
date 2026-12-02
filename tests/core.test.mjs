@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const { detectProfileForApp, BUILTIN_PROFILES } = require('../electron/profiles.cjs')
-const { cleanModelOutput, localRuleEnhance, enhanceText } = require('../electron/providers.cjs')
+const { cleanModelOutput, pickBestChatModel, localRuleEnhance, enhanceText, PROVIDER_DEFAULTS } = require('../electron/providers.cjs')
 const { JsonStore } = require('../electron/store.cjs')
 
 test('detectProfileForApp routes coding apps to the right profiles', () => {
@@ -44,6 +44,17 @@ test('enhanceText works out of the box with local-rules provider', async () => {
   })
   assert.equal(res.providerId, 'local-rules')
   assert.match(res.result, /Antigravity/)
+})
+
+test('pickBestChatModel skips audio/guard models and picks active Groq chat model', () => {
+  assert.equal(PROVIDER_DEFAULTS.groq.model, 'openai/gpt-oss-120b')
+  const picked = pickBestChatModel([
+    'whisper-large-v3',
+    'meta-llama/llama-prompt-guard-2-86m',
+    'openai/gpt-oss-20b',
+    'openai/gpt-oss-120b',
+  ])
+  assert.equal(picked, 'openai/gpt-oss-120b')
 })
 
 test('JsonStore persists config, custom profiles, and history', () => {
