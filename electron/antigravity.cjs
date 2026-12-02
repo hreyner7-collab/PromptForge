@@ -237,9 +237,16 @@ function loadAllConversations(brainDir, forceRefresh = false) {
   }
 
   const fastProjectCache = new Map()
-  const items = dirs.map((d) =>
-    readConversationSummary(path.join(brainDir, d.name), d.name, annotationsDir, fastProjectCache),
-  )
+  const hasAnnotationsDir = fs.existsSync(annotationsDir)
+  const items = []
+  for (const d of dirs) {
+    const summary = readConversationSummary(path.join(brainDir, d.name), d.name, annotationsDir, fastProjectCache)
+    // Skip internal subagent child folders (they have no annotation file / session name)
+    if (hasAnnotationsDir && !summary.sessionName && !fs.existsSync(path.join(annotationsDir, `${d.name}.pbtxt`))) {
+      continue
+    }
+    items.push(summary)
+  }
   items.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
 
   if (brainDir === getAntigravityBrainDir()) {

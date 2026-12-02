@@ -26,7 +26,7 @@ No subscription. No account required. No paywall. Free forever.
 
 ## Download (Windows Installer)
 
-Download the latest **`PromptForge-Setup-1.0.9.exe`** from the [GitHub Releases](https://github.com/hreyner7-collab/PromptForge/releases) page and run it. Future updates can be installed directly from **Settings → Check for Updates**.
+Download the latest **`PromptForge-Setup-1.0.10.exe`** from the [GitHub Releases](https://github.com/hreyner7-collab/PromptForge/releases) page and run it. Future updates can be installed directly from **Settings → Check for Updates**.
 
 ## Build from Source
 
