@@ -10,7 +10,7 @@ const { detectProfileForApp, BUILTIN_PROFILES } = require('../electron/profiles.
 const { cleanModelOutput, pickBestChatModel, localRuleEnhance, enhanceText, PROVIDER_DEFAULTS } = require('../electron/providers.cjs')
 const { JsonStore } = require('../electron/store.cjs')
 const { compareVersions, parseLatestRelease } = require('../electron/updater.cjs')
-const { inspectProject, buildProjectContextBlock } = require('../electron/projects.cjs')
+const { inspectProject, buildProjectContextBlock, deduplicateProjectsByRecency } = require('../electron/projects.cjs')
 const {
   extractUserRequestText,
   searchAntigravityConversations,
@@ -148,6 +148,19 @@ test('antigravity conversation search parses transcripts and matches by ID or to
   } finally {
     fs.rmSync(tmpBrain, { recursive: true, force: true })
   }
+})
+
+test('deduplicateProjectsByRecency keeps only the most recently updated copy per app', () => {
+  const deduped = deduplicateProjectsByRecency([
+    { id: 'old', name: 'SimpMusic', path: 'C:\\old\\SimpMusic', mtimeMs: 1000 },
+    { id: 'newest', name: 'SimpMusic', path: 'C:\\new\\SimpMusic', mtimeMs: 5000 },
+    { id: 'mid', name: 'SimpMusic', path: 'C:\\mid\\SimpMusic', mtimeMs: 3000 },
+    { id: 'other', name: 'PromptForge', path: 'C:\\PromptForge', mtimeMs: 4000 },
+  ])
+  assert.equal(deduped.length, 2)
+  assert.equal(deduped[0].id, 'newest')
+  assert.equal(deduped[0].olderCopiesCount, 2)
+  assert.equal(deduped[1].id, 'other')
 })
 
 test('JsonStore persists config, custom profiles, and history', () => {

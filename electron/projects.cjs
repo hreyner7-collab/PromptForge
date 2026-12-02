@@ -234,21 +234,36 @@ function inspectProject(dirPath) {
     .map((e) => e.name)
     .slice(0, 12)
 
-  // Git metadata
+  // Git metadata + real last-updated timestamp
   let gitBranch = ''
   let recentCommits = []
+  let latestCommitMs = 0
   if (entryNames.has('.git')) {
     gitBranch = runGit(dirPath, ['rev-parse', '--abbrev-ref', 'HEAD'])
     const log = runGit(dirPath, ['log', '-n', '6', '--pretty=format:%s'])
     if (log) recentCommits = log.split(/\r?\n/).filter(Boolean)
+    const ct = runGit(dirPath, ['log', '-1', '--format=%ct'])
+    if (ct && /^\d+$/.test(ct)) latestCommitMs = Number(ct) * 1000
   }
 
   let mtimeMs = 0
-  try {
-    mtimeMs = fs.statSync(dirPath).mtimeMs
-  } catch {
-    mtimeMs = Date.now()
+  for (const probe of [
+    dirPath,
+    path.join(dirPath, '.git', 'index'),
+    path.join(dirPath, 'package.json'),
+    path.join(dirPath, 'settings.gradle.kts'),
+    path.join(dirPath, 'build.gradle.kts'),
+  ]) {
+    try {
+      if (fs.existsSync(probe)) {
+        const t = fs.statSync(probe).mtimeMs
+        if (t > mtimeMs) mtimeMs = t
+      }
+    } catch {
+      /* ignore */
+    }
   }
+  const lastUpdatedMs = Math.max(mtimeMs, latestCommitMs) || Date.now()
 
   return {
     id: Buffer.from(dirPath.toLowerCase()).toString('base64url'),
@@ -262,7 +277,8 @@ function inspectProject(dirPath) {
     gitBranch,
     recentCommits,
     lastScannedAt: new Date().toISOString(),
-    mtimeMs,
+    lastUpdatedAt: new Date(lastUpdatedMs).toISOString(),
+    mtimeMs: lastUpdatedMs,
   }
 }
 
@@ -275,7 +291,23 @@ function isProjectDir(dirPath) {
   }
 }
 
-function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProjects = 40) {
+function deduplicateProjectsByRecency(projects) {
+  const byName = new Map()
+  for (const p of projects || []) {
+    const key = String(p.name || p.folderName || p.path).trim().toLowerCase()
+    const existing = byName.get(key)
+    if (!existing) {
+      byName.set(key, { ...p, olderCopiesCount: 0 })
+    } else if ((p.mtimeMs || 0) > (existing.mtimeMs || 0)) {
+      byName.set(key, { ...p, olderCopiesCount: (existing.olderCopiesCount || 0) + 1 })
+    } else {
+      existing.olderCopiesCount = (existing.olderCopiesCount || 0) + 1
+    }
+  }
+  return Array.from(byName.values()).sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
+}
+
+function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProjects = 50) {
   const found = []
   const visited = new Set()
 
@@ -318,9 +350,8 @@ function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProject
     walk(root, 0)
   }
 
-  // Sort most recently touched first
-  found.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
-  return found
+  // Keep only the most recently updated copy when multiple versions of the same app exist
+  return deduplicateProjectsByRecency(found)
 }
 
 function buildProjectContextBlock(project, projectHistory = []) {
@@ -398,6 +429,7 @@ module.exports = {
   getDefaultScanRoots,
   isProjectDir,
   findEnclosingProjectRoot,
+  deduplicateProjectsByRecency,
   inspectProject,
   scanForProjects,
   buildProjectContextBlock,

@@ -35,7 +35,9 @@ export interface ProjectInfo {
   gitBranch: string
   recentCommits: string[]
   lastScannedAt: string
+  lastUpdatedAt?: string
   mtimeMs: number
+  olderCopiesCount?: number
   manual?: boolean
 }
 
@@ -44,6 +46,9 @@ export interface DetectedProjectRef {
   name: string
   path: string
   stack: string[]
+  mtimeMs?: number
+  lastUpdatedAt?: string
+  olderCopiesCount?: number
   hits: number
 }
 

@@ -725,6 +725,11 @@ export const App: React.FC = () => {
                               {s}
                             </span>
                           ))}
+                          {proj.olderCopiesCount ? (
+                            <span className="free-pill" style={{ fontSize: 10 }}>
+                              Latest ({proj.olderCopiesCount} older hidden)
+                            </span>
+                          ) : null}
                           {projHistoryCount > 0 && (
                             <span className="free-pill" style={{ fontSize: 10 }}>
                               {projHistoryCount} prompt{projHistoryCount === 1 ? '' : 's'}
@@ -901,6 +906,9 @@ export const App: React.FC = () => {
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                     <FolderGit2 size={13} />
                                     <strong style={{ fontSize: 12.5 }}>{dp.name}</strong>
+                                    <span className="free-pill" style={{ fontSize: 10 }}>
+                                      Most Recently Updated
+                                    </span>
                                     {dp.stack.slice(0, 3).map((s) => (
                                       <span key={s} className="badge" style={{ fontSize: 10 }}>
                                         {s}
@@ -909,6 +917,12 @@ export const App: React.FC = () => {
                                   </div>
                                   <span style={{ fontSize: 11, color: 'var(--text-subtle)', wordBreak: 'break-all' }}>
                                     {dp.path}
+                                    {dp.lastUpdatedAt
+                                      ? ` · Updated ${new Date(dp.lastUpdatedAt).toLocaleString()}`
+                                      : ''}
+                                    {dp.olderCopiesCount
+                                      ? ` (${dp.olderCopiesCount} older copy${dp.olderCopiesCount === 1 ? '' : 'ies'} skipped)`
+                                      : ''}
                                   </span>
                                 </div>
                                 <button

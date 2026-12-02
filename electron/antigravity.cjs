@@ -3,7 +3,7 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { findEnclosingProjectRoot, inspectProject } = require('./projects.cjs')
+const { findEnclosingProjectRoot, inspectProject, deduplicateProjectsByRecency } = require('./projects.cjs')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -32,7 +32,10 @@ function extractProjectFoldersFromRaw(rawText) {
   while ((m = rx.exec(unescaped)) !== null && scanned < 600) {
     scanned++
     let candidate = m[0].replace(/[\\,.;:)\]}]+$/, '').trim()
-    if (!candidate || /\.gemini|AppData|Program Files|Windows\\|Temp\\|node_modules|\\\.tmp/i.test(candidate)) {
+    if (
+      !candidate ||
+      /\\\.|AppData|Program Files|Windows\\|Temp\\|node_modules/i.test(candidate)
+    ) {
       continue
     }
     // Trim trailing words after spaces if the full path doesn't exist
@@ -46,7 +49,7 @@ function extractProjectFoldersFromRaw(rawText) {
       root = findEnclosingProjectRoot(candidate)
       inspectedPaths.set(candidate, root)
     }
-    if (root) {
+    if (root && !/\\\./.test(root)) {
       const key = root.toLowerCase()
       const prev = counts.get(key) || { path: root, hits: 0 }
       prev.hits++
@@ -54,15 +57,34 @@ function extractProjectFoldersFromRaw(rawText) {
     }
   }
 
-  return Array.from(counts.values())
-    .sort((a, b) => b.hits - a.hits)
-    .slice(0, 4)
-    .map(({ path: dirPath, hits }) => {
-      const info = inspectProject(dirPath)
-      return info
-        ? { id: info.id, name: info.name, path: info.path, stack: info.stack, hits }
-        : { id: Buffer.from(dirPath.toLowerCase()).toString('base64url'), name: path.basename(dirPath), path: dirPath, stack: [], hits }
-    })
+  const detailed = Array.from(counts.values()).map(({ path: dirPath, hits }) => {
+    const info = inspectProject(dirPath)
+    return info
+      ? {
+          id: info.id,
+          name: info.name,
+          path: info.path,
+          stack: info.stack,
+          mtimeMs: info.mtimeMs || 0,
+          lastUpdatedAt: info.lastUpdatedAt || '',
+          hits,
+        }
+      : {
+          id: Buffer.from(dirPath.toLowerCase()).toString('base64url'),
+          name: path.basename(dirPath),
+          path: dirPath,
+          stack: [],
+          mtimeMs: 0,
+          lastUpdatedAt: '',
+          hits,
+        }
+  })
+
+  // Deduplicate multiple copies of the same app -> keep the most recently updated copy!
+  const deduped = deduplicateProjectsByRecency(detailed)
+  // Pick the single best match: prefer most recently updated (and referenced in this chat)
+  deduped.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0) || (b.hits || 0) - (a.hits || 0))
+  return deduped.slice(0, 1)
 }
 
 function readConversationSummary(convDir, id) {
