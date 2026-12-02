@@ -10,6 +10,7 @@ const { detectProfileForApp, BUILTIN_PROFILES } = require('../electron/profiles.
 const { cleanModelOutput, pickBestChatModel, localRuleEnhance, enhanceText, PROVIDER_DEFAULTS } = require('../electron/providers.cjs')
 const { JsonStore } = require('../electron/store.cjs')
 const { compareVersions, parseLatestRelease } = require('../electron/updater.cjs')
+const { inspectProject, buildProjectContextBlock } = require('../electron/projects.cjs')
 
 test('detectProfileForApp routes coding apps to the right profiles', () => {
   assert.equal(detectProfileForApp({ processName: 'Antigravity.exe', windowTitle: 'Workspace' }), 'antigravity')
@@ -90,6 +91,22 @@ test('updater compares semver versions and parses GitHub release assets', () => 
 
   const same = parseLatestRelease({ tag_name: 'v1.0.3', assets: [] }, '1.0.3')
   assert.equal(same.status, 'up-to-date')
+})
+
+test('inspectProject extracts real app name, stack, commits, and builds context block', () => {
+  const proj = inspectProject(path.resolve('.'))
+  assert.ok(proj)
+  assert.equal(proj.name, 'PromptForge')
+  assert.ok(proj.stack.includes('Electron'))
+  assert.ok(proj.stack.includes('React'))
+  assert.ok(proj.keyFolders.includes('electron'))
+
+  const block = buildProjectContextBlock(proj, [
+    { projectId: proj.id, profileName: 'Claude Code', original: 'add auto updater to settings' },
+  ])
+  assert.match(block, /Project Name: PromptForge/)
+  assert.match(block, /Tech Stack:.*Electron/)
+  assert.match(block, /add auto updater to settings/)
 })
 
 test('JsonStore persists config, custom profiles, and history', () => {

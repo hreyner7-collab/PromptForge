@@ -23,11 +23,29 @@ export interface ProviderMeta {
   note: string
 }
 
+export interface ProjectInfo {
+  id: string
+  name: string
+  folderName: string
+  path: string
+  description: string
+  stack: string[]
+  keyFolders: string[]
+  scripts: string[]
+  gitBranch: string
+  recentCommits: string[]
+  lastScannedAt: string
+  mtimeMs: number
+  manual?: boolean
+}
+
 export interface AppConfig {
   theme: 'dark' | 'light'
   activeProvider: string
   providers: Record<string, ProviderEntry>
   activeProfileId: string
+  activeProjectId: string | null
+  projects: ProjectInfo[]
   autoDetectCodingApp: boolean
   autoCheckUpdates: boolean
   launchAtStartup: boolean
@@ -49,6 +67,8 @@ export interface HistoryItem {
   profileName: string
   providerId: string
   model: string
+  projectId?: string | null
+  projectName?: string
   targetApp?: string
 }
 
@@ -66,6 +86,7 @@ export interface PopoverData {
   enhanced: string
   error: string
   profileId: string
+  projectName?: string
   targetApp: string
   targetHwnd: number
   providerId?: string
@@ -103,13 +124,18 @@ declare global {
       updateConfig: (patch: Partial<AppConfig>) => Promise<AppConfig>
       upsertProfile: (profile: Partial<Profile>) => Promise<Profile[]>
       deleteProfile: (id: string) => Promise<Profile[]>
-      enhance: (payload: { text: string; profileId?: string; targetApp?: string }) => Promise<{
+      enhance: (payload: { text: string; profileId?: string; targetApp?: string; projectId?: string | null }) => Promise<{
         enhanced: string
         profileId: string
         profileName: string
         providerId: string
         model: string
+        projectName?: string
       }>
+      scanProjects: () => Promise<ProjectInfo[]>
+      addProjectFolder: () => Promise<ProjectInfo | null>
+      refreshProject: (id: string) => Promise<ProjectInfo | null>
+      removeProject: (id: string) => Promise<ProjectInfo[]>
       testProvider: (
         providerId: string,
         cfg: ProviderEntry,

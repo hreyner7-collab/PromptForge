@@ -21,13 +21,16 @@ import {
   Terminal,
   Wand2,
   Download,
+  FolderGit2,
+  FolderPlus,
+  GitBranch,
 } from 'lucide-react'
 import type { AppState, Profile, UpdateInfo, UpdateProgress } from './types'
 import { DiffView } from './components/DiffView'
 import { QuickPanel } from './components/QuickPanel'
 import { ResultPopover } from './components/ResultPopover'
 
-type Tab = 'enhance' | 'profiles' | 'providers' | 'history' | 'settings'
+type Tab = 'enhance' | 'projects' | 'profiles' | 'providers' | 'history' | 'settings'
 
 const SAMPLE_PROMPTS: Record<string, string> = {
   'claude-code': 'add dark mode toggle to settings page and save it in localstorage make sure tests pass',
@@ -58,6 +61,10 @@ export const App: React.FC = () => {
   // History search
   const [historyQuery, setHistoryQuery] = useState('')
 
+  // Projects state
+  const [scanningProjects, setScanningProjects] = useState(false)
+  const [projectQuery, setProjectQuery] = useState('')
+
   // Auto-updater state
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
@@ -75,7 +82,7 @@ export const App: React.FC = () => {
       document.documentElement.className = s.config.theme || 'dark'
     })
     const offTab = window.promptforge.onNavigateTab((t) => {
-      if (['enhance', 'profiles', 'providers', 'history', 'settings'].includes(t)) {
+      if (['enhance', 'projects', 'profiles', 'providers', 'history', 'settings'].includes(t)) {
         setTab(t as Tab)
       }
     })
@@ -100,6 +107,27 @@ export const App: React.FC = () => {
   const activeProfile =
     state.profiles.find((p) => p.id === state.config.activeProfileId) || state.profiles[0]
   const activeProviderMeta = state.providerDefaults[state.config.activeProvider]
+  const projects = state.config.projects || []
+  const activeProject = projects.find((p) => p.id === state.config.activeProjectId) || null
+  const filteredProjects = projects.filter((p) => {
+    if (!projectQuery.trim()) return true
+    const q = projectQuery.toLowerCase()
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.path.toLowerCase().includes(q) ||
+      (p.description || '').toLowerCase().includes(q) ||
+      (p.stack || []).some((s) => s.toLowerCase().includes(q))
+    )
+  })
+
+  const handleScanProjects = async () => {
+    setScanningProjects(true)
+    try {
+      await window.promptforge.scanProjects()
+    } finally {
+      setScanningProjects(false)
+    }
+  }
 
   const runEnhance = async () => {
     if (!input.trim() || enhancing) return
@@ -259,6 +287,14 @@ export const App: React.FC = () => {
           <button className={`nav-item ${tab === 'enhance' ? 'active' : ''}`} onClick={() => setTab('enhance')}>
             <Wand2 size={16} /> Enhance Studio
           </button>
+          <button className={`nav-item ${tab === 'projects' ? 'active' : ''}`} onClick={() => setTab('projects')}>
+            <FolderGit2 size={16} /> Projects
+            {projects.length > 0 && (
+              <span className="badge" style={{ marginLeft: 'auto', fontSize: 10 }}>
+                {projects.length}
+              </span>
+            )}
+          </button>
           <button className={`nav-item ${tab === 'profiles' ? 'active' : ''}`} onClick={() => setTab('profiles')}>
             <Layers size={16} /> Profiles
           </button>
@@ -310,10 +346,51 @@ export const App: React.FC = () => {
                     <kbd>Ctrl+Shift+E</kbd> in any app.
                   </p>
                 </div>
-                <button className="btn sm" onClick={() => setTab('providers')}>
-                  <Cpu size={14} /> {activeProviderMeta?.label || state.config.activeProvider}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <select
+                    className="field"
+                    style={{ width: 'auto', maxWidth: 210, padding: '6px 10px', fontSize: 12.5 }}
+                    value={state.config.activeProjectId || ''}
+                    onChange={(e) =>
+                      window.promptforge.updateConfig({ activeProjectId: e.target.value || null })
+                    }
+                    title="Select active project so PromptForge knows your app, stack, and history"
+                  >
+                    <option value="">No Project Context</option>
+                    {projects.map((proj) => (
+                      <option key={proj.id} value={proj.id}>
+                        Project: {proj.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn sm" onClick={() => setTab('providers')}>
+                    <Cpu size={14} /> {activeProviderMeta?.label.split(' ')[0] || state.config.activeProvider}
+                  </button>
+                </div>
               </div>
+
+              {activeProject && (
+                <div
+                  className="status-banner ok"
+                  style={{ padding: '8px 12px', fontSize: 12, color: 'var(--text)', background: 'var(--accent-soft)', borderColor: 'rgba(124, 92, 255, 0.35)' }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <FolderGit2 size={14} />
+                    <strong>{activeProject.name}</strong>
+                    {activeProject.stack?.slice(0, 4).map((s) => (
+                      <span key={s} className="badge" style={{ fontSize: 10 }}>
+                        {s}
+                      </span>
+                    ))}
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      Context &amp; history active — vague prompts like &ldquo;make the app better&rdquo; automatically target this app.
+                    </span>
+                  </span>
+                  <button className="btn sm" onClick={() => setTab('projects')}>
+                    Manage
+                  </button>
+                </div>
+              )}
 
               <div className="chip-row">
                 {state.profiles.map((p) => (
@@ -423,6 +500,172 @@ export const App: React.FC = () => {
                   </div>
                 </section>
               </div>
+            </>
+          )}
+
+          {tab === 'projects' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">Your Projects</h1>
+                  <p className="page-subtitle">
+                    PromptForge scans your PC to discover your apps, tech stack, folders, and git history — select one
+                    so even short prompts like &ldquo;make the app better&rdquo; know exactly what you&apos;re building.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="btn" onClick={() => window.promptforge.addProjectFolder()}>
+                    <FolderPlus size={14} /> Add Folder…
+                  </button>
+                  <button className="btn primary" onClick={handleScanProjects} disabled={scanningProjects}>
+                    {scanningProjects ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                    {scanningProjects ? 'Scanning PC...' : 'Scan My PC'}
+                  </button>
+                </div>
+              </div>
+
+              {activeProject && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'var(--accent)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <FolderGit2 size={16} />
+                      <strong style={{ fontSize: 15 }}>Active: {activeProject.name}</strong>
+                      {activeProject.gitBranch && (
+                        <span className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <GitBranch size={11} /> {activeProject.gitBranch}
+                        </span>
+                      )}
+                      {activeProject.stack?.map((s) => (
+                        <span key={s} className="badge">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className="btn sm"
+                        onClick={() => window.promptforge.refreshProject(activeProject.id)}
+                      >
+                        <RefreshCw size={12} /> Refresh Context
+                      </button>
+                      <button
+                        className="btn sm"
+                        onClick={() => window.promptforge.updateConfig({ activeProjectId: null })}
+                      >
+                        Deselect
+                      </button>
+                    </div>
+                  </div>
+                  {activeProject.description && (
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{activeProject.description}</div>
+                  )}
+                  <div style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>{activeProject.path}</div>
+                  {activeProject.recentCommits?.length > 0 && (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <strong style={{ color: 'var(--text)' }}>Recent Git History:</strong>
+                      <ul style={{ margin: '4px 0 0 18px', padding: 0, lineHeight: 1.5 }}>
+                        {activeProject.recentCommits.slice(0, 4).map((c, idx) => (
+                          <li key={idx}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <input
+                  className="field"
+                  style={{ maxWidth: 320 }}
+                  placeholder="Search discovered projects..."
+                  value={projectQuery}
+                  onChange={(e) => setProjectQuery(e.target.value)}
+                />
+                <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
+                  {filteredProjects.length} project{filteredProjects.length === 1 ? '' : 's'} found
+                </span>
+              </div>
+
+              {filteredProjects.length === 0 ? (
+                <div className="card" style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                  No projects found yet. Click <strong>Scan My PC</strong> or <strong>Add Folder…</strong> to add a project.
+                </div>
+              ) : (
+                <div className="provider-grid">
+                  {filteredProjects.map((proj) => {
+                    const isSelected = state.config.activeProjectId === proj.id
+                    const projHistoryCount = state.history.filter((h) => h.projectId === proj.id).length
+                    return (
+                      <div key={proj.id} className={`provider-card ${isSelected ? 'selected' : ''}`}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <strong style={{ fontSize: 14 }}>{proj.name}</strong>
+                          <button
+                            className={`btn sm ${isSelected ? 'primary' : ''}`}
+                            onClick={() =>
+                              window.promptforge.updateConfig({
+                                activeProjectId: isSelected ? null : proj.id,
+                              })
+                            }
+                          >
+                            {isSelected ? 'Active' : 'Select'}
+                          </button>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {proj.stack?.map((s) => (
+                            <span key={s} className="badge" style={{ fontSize: 10.5 }}>
+                              {s}
+                            </span>
+                          ))}
+                          {projHistoryCount > 0 && (
+                            <span className="free-pill" style={{ fontSize: 10 }}>
+                              {projHistoryCount} prompt{projHistoryCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                        </div>
+                        {proj.description && (
+                          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                            {proj.description}
+                          </p>
+                        )}
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--text-subtle)',
+                            wordBreak: 'break-all',
+                          }}
+                        >
+                          {proj.path}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 4 }}>
+                          <button
+                            className="btn sm"
+                            onClick={() => {
+                              window.promptforge.updateConfig({ activeProjectId: proj.id })
+                              setTab('enhance')
+                            }}
+                          >
+                            Use in Studio
+                          </button>
+                          <button
+                            className="btn sm"
+                            onClick={() => window.promptforge.refreshProject(proj.id)}
+                            title="Rescan project metadata & git commits"
+                          >
+                            <RefreshCw size={12} />
+                          </button>
+                          <button
+                            className="btn sm danger"
+                            onClick={() => window.promptforge.removeProject(proj.id)}
+                            title="Remove from list"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </>
           )}
 
@@ -725,6 +968,7 @@ export const App: React.FC = () => {
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span className="badge">{item.profileName}</span>
+                          {item.projectName && <span className="free-pill">{item.projectName}</span>}
                           {item.targetApp && (
                             <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>{item.targetApp}</span>
                           )}

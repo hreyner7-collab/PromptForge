@@ -13,6 +13,7 @@ const {
   clipboard,
   shell,
   screen,
+  dialog,
 } = require('electron')
 
 const { JsonStore } = require('./store.cjs')
@@ -20,6 +21,7 @@ const { PROVIDER_DEFAULTS, enhanceText, testProvider, listOllamaModels } = requi
 const { detectProfileForApp } = require('./profiles.cjs')
 const { getForegroundAppInfo, sendCopyShortcut, focusAndPaste } = require('./win-automation.cjs')
 const { checkForUpdates, downloadUpdateInstaller, launchInstallerAndQuit } = require('./updater.cjs')
+const { scanForProjects, inspectProject, buildProjectContextBlock } = require('./projects.cjs')
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -253,6 +255,8 @@ async function enhanceSelectedTextFlow() {
     ? detectProfileForApp(fg, cfg.activeProfileId)
     : cfg.activeProfileId
   const profile = store.getProfile(profileId)
+  const activeProject = store.getActiveProject()
+  const projectContext = activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : ''
 
   const pop = createPopoverWindow()
   positionWindowNearCursor(pop, 620, 430)
@@ -265,13 +269,20 @@ async function enhanceSelectedTextFlow() {
     enhanced: '',
     error: '',
     profileId: profile.id,
+    projectName: activeProject?.name || '',
     targetApp: fg?.processName || '',
     targetHwnd: lastTargetHwnd,
   }
   pop.webContents.send('pf:popover-data', payload)
 
   try {
-    const out = await enhanceText({ text: selected, profile, providerConfig: cfg })
+    const out = await enhanceText({
+      text: selected,
+      profile,
+      providerConfig: cfg,
+      project: activeProject,
+      projectContext,
+    })
     store.addHistory({
       original: selected,
       enhanced: out.result,
@@ -279,6 +290,8 @@ async function enhanceSelectedTextFlow() {
       profileName: profile.name,
       providerId: out.providerId,
       model: out.model,
+      projectId: activeProject?.id || null,
+      projectName: activeProject?.name || '',
       targetApp: fg?.processName || '',
     })
     broadcastState()
@@ -404,10 +417,24 @@ function setupIpc() {
     return list
   })
 
-  ipcMain.handle('pf:enhance', async (_e, { text, profileId, targetApp }) => {
+  ipcMain.handle('pf:enhance', async (_e, { text, profileId, targetApp, projectId }) => {
     const cfg = store.getConfig()
     const profile = store.getProfile(profileId || cfg.activeProfileId)
-    const out = await enhanceText({ text, profile, providerConfig: cfg })
+    const activeProject =
+      projectId === null
+        ? null
+        : projectId
+          ? (cfg.projects || []).find((p) => p.id === projectId) || null
+          : store.getActiveProject()
+    const projectContext = activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : ''
+
+    const out = await enhanceText({
+      text,
+      profile,
+      providerConfig: cfg,
+      project: activeProject,
+      projectContext,
+    })
     store.addHistory({
       original: text,
       enhanced: out.result,
@@ -415,6 +442,8 @@ function setupIpc() {
       profileName: profile.name,
       providerId: out.providerId,
       model: out.model,
+      projectId: activeProject?.id || null,
+      projectName: activeProject?.name || '',
       targetApp: targetApp || 'PromptForge Studio',
     })
     broadcastState()
@@ -424,7 +453,47 @@ function setupIpc() {
       profileName: profile.name,
       providerId: out.providerId,
       model: out.model,
+      projectName: activeProject?.name || '',
     }
+  })
+
+  ipcMain.handle('pf:scan-projects', () => {
+    const scanned = scanForProjects()
+    const list = store.setProjects(scanned)
+    broadcastState()
+    return list
+  })
+
+  ipcMain.handle('pf:add-project-folder', async () => {
+    const res = await dialog.showOpenDialog(mainWindow || undefined, {
+      title: 'Select Project Folder',
+      properties: ['openDirectory'],
+    })
+    if (res.canceled || !res.filePaths?.[0]) return null
+    const info = inspectProject(res.filePaths[0])
+    if (!info) return null
+    info.manual = true
+    store.upsertProject(info)
+    store.updateConfig({ activeProjectId: info.id })
+    broadcastState()
+    return info
+  })
+
+  ipcMain.handle('pf:refresh-project', (_e, id) => {
+    const existing = (store.getConfig().projects || []).find((p) => p.id === id)
+    if (!existing) return null
+    const fresh = inspectProject(existing.path)
+    if (!fresh) return null
+    if (existing.manual) fresh.manual = true
+    store.upsertProject(fresh)
+    broadcastState()
+    return fresh
+  })
+
+  ipcMain.handle('pf:remove-project', (_e, id) => {
+    const list = store.removeProject(id)
+    broadcastState()
+    return list
   })
 
   ipcMain.handle('pf:test-provider', async (_e, { providerId, cfg }) => {
@@ -532,6 +601,21 @@ app.whenReady().then(async () => {
   createPanelWindow()
   createPopoverWindow()
   registerShortcuts()
+
+  // Auto-discover coding projects on first launch (non-blocking)
+  if (!store.getConfig().projects?.length) {
+    setTimeout(() => {
+      try {
+        const scanned = scanForProjects()
+        if (scanned.length) {
+          store.setProjects(scanned)
+          broadcastState()
+        }
+      } catch {
+        /* ignore background scan error */
+      }
+    }, 1200)
+  }
 
   if (store.getConfig().autoCheckUpdates !== false) {
     setTimeout(async () => {

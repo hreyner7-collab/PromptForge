@@ -19,6 +19,8 @@ function buildDefaultConfig() {
     activeProvider: 'local-rules',
     providers,
     activeProfileId: 'claude-code',
+    activeProjectId: null,
+    projects: [],
     autoDetectCodingApp: true,
     autoCheckUpdates: true,
     launchAtStartup: false,
@@ -62,6 +64,8 @@ class JsonStore {
         ...parsed,
         shortcuts: { ...defaults.shortcuts, ...(parsed.shortcuts || {}) },
         providers: mergedProviders,
+        projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+        activeProjectId: parsed.activeProjectId || null,
         customProfiles: Array.isArray(parsed.customProfiles) ? parsed.customProfiles : [],
         profileOverrides: parsed.profileOverrides && typeof parsed.profileOverrides === 'object' ? parsed.profileOverrides : {},
       }
@@ -162,6 +166,40 @@ class JsonStore {
     }
     this._saveJson(this.configPath, this.config)
     return this.getAllProfiles()
+  }
+
+  getActiveProject() {
+    if (!this.config.activeProjectId) return null
+    return (this.config.projects || []).find((p) => p.id === this.config.activeProjectId) || null
+  }
+
+  setProjects(scannedProjects) {
+    // Merge freshly scanned projects with any manually-added ones, deduping by id
+    const byId = new Map()
+    for (const p of scannedProjects || []) byId.set(p.id, p)
+    for (const existing of this.config.projects || []) {
+      if (existing.manual && !byId.has(existing.id)) byId.set(existing.id, existing)
+    }
+    this.config.projects = Array.from(byId.values()).sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
+    if (this.config.activeProjectId && !byId.has(this.config.activeProjectId)) {
+      this.config.activeProjectId = null
+    }
+    this._saveJson(this.configPath, this.config)
+    return this.config.projects
+  }
+
+  upsertProject(project) {
+    const list = (this.config.projects || []).filter((p) => p.id !== project.id)
+    this.config.projects = [project, ...list]
+    this._saveJson(this.configPath, this.config)
+    return this.config.projects
+  }
+
+  removeProject(id) {
+    this.config.projects = (this.config.projects || []).filter((p) => p.id !== id)
+    if (this.config.activeProjectId === id) this.config.activeProjectId = null
+    this._saveJson(this.configPath, this.config)
+    return this.config.projects
   }
 
   getHistory() {

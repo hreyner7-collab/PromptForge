@@ -74,6 +74,7 @@ export const ResultPopover: React.FC<ResultPopoverProps> = ({ state }) => {
               <Sparkles size={13} />
             </div>
             <strong style={{ fontSize: 13 }}>Enhanced Selection</strong>
+            {data.projectName && <span className="badge">{data.projectName}</span>}
             {data.targetApp && <span className="badge">{data.targetApp.replace(/\.exe$/i, '')}</span>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

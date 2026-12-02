@@ -82,7 +82,7 @@ function cleanModelOutput(text, profileId) {
   return out
 }
 
-function localRuleEnhance(input, profile) {
+function localRuleEnhance(input, profile, project) {
   const cleaned = String(input || '')
     .replace(/\r\n/g, '\n')
     .replace(/[ \t]+/g, ' ')
@@ -92,6 +92,9 @@ function localRuleEnhance(input, profile) {
   const capFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)
   const ensurePeriod = (s) => (/[.!?]$/.test(s) ? s : `${s}.`)
   const id = profile?.id || 'claude-code'
+  const projLine = project
+    ? `Project: ${project.name}${project.stack?.length ? ` (${project.stack.join(', ')})` : ''} — ${project.path}`
+    : ''
 
   if (id === 'claude-code' || id === 'antigravity' || id === 'code-general') {
     const target =
@@ -101,6 +104,7 @@ function localRuleEnhance(input, profile) {
           ? 'Antigravity'
           : 'the codebase'
     return [
+      ...(projLine ? [projLine, ''] : []),
       `Goal: ${ensurePeriod(capFirst(cleaned))}`,
       '',
       'Constraints:',
@@ -312,7 +316,7 @@ async function callOpenAICompatible({ providerId, apiKey, baseUrl, model, system
   return { text: cleanModelOutput(text), model: chosenModel }
 }
 
-async function enhanceText({ text, profile, providerConfig }) {
+async function enhanceText({ text, profile, providerConfig, project, projectContext }) {
   const trimmed = String(text || '').trim()
   if (!trimmed) throw new Error('No text provided to enhance.')
 
@@ -321,13 +325,17 @@ async function enhanceText({ text, profile, providerConfig }) {
 
   if (providerId === 'local-rules') {
     return {
-      result: localRuleEnhance(trimmed, profile),
+      result: localRuleEnhance(trimmed, profile, project),
       providerId,
       model: 'built-in',
     }
   }
 
-  const systemPrompt = profile?.systemPrompt || 'Improve clarity and preserve meaning. Output only the rewritten text.'
+  let systemPrompt = profile?.systemPrompt || 'Improve clarity and preserve meaning. Output only the rewritten text.'
+  // Inject project context for coding and custom profiles (skip pure writing profiles like Email/Grammar)
+  if (projectContext && !PLAIN_TEXT_PROFILES.has(profile?.id)) {
+    systemPrompt = `${systemPrompt}\n${projectContext}`
+  }
   let result = ''
   let usedModel = cfg.model || PROVIDER_DEFAULTS[providerId]?.model || 'unknown'
   if (providerId === 'ollama') {

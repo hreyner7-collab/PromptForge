@@ -80,6 +80,24 @@ export const QuickPanel: React.FC<QuickPanelProps> = ({ state }) => {
             {targetApp && <span className="badge">{targetApp.replace(/\.exe$/i, '')}</span>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {state.config.projects?.length > 0 && (
+              <select
+                className="field"
+                style={{ width: 'auto', maxWidth: 155, padding: '4px 8px', fontSize: 12 }}
+                value={state.config.activeProjectId || ''}
+                onChange={(e) =>
+                  window.promptforge.updateConfig({ activeProjectId: e.target.value || null })
+                }
+                title="Active project context"
+              >
+                <option value="">No Project</option>
+                {state.config.projects.map((proj) => (
+                  <option key={proj.id} value={proj.id}>
+                    {proj.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               className="field"
               style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
