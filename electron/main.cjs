@@ -21,7 +21,13 @@ const { PROVIDER_DEFAULTS, enhanceText, testProvider, listOllamaModels } = requi
 const { detectProfileForApp } = require('./profiles.cjs')
 const { getForegroundAppInfo, sendCopyShortcut, focusAndPaste } = require('./win-automation.cjs')
 const { checkForUpdates, downloadUpdateInstaller, launchInstallerAndQuit } = require('./updater.cjs')
-const { scanForProjects, inspectProject, buildProjectContextBlock } = require('./projects.cjs')
+const {
+  scanForProjects,
+  inspectProject,
+  matchProjectForWindow,
+  getLatestClaudeCodeSession,
+  buildProjectContextBlock,
+} = require('./projects.cjs')
 const {
   searchAntigravityConversations,
   getAntigravityConversation,
@@ -221,6 +227,24 @@ async function toggleQuickPanel() {
     ? detectProfileForApp(fg, cfg.activeProfileId)
     : cfg.activeProfileId
 
+  // Auto-select matching project folder & session based on active window
+  if (cfg.autoDetectCodingApp && fg) {
+    const matched = matchProjectForWindow(fg, cfg.projects || [], searchAntigravityConversations(''))
+    if (matched.project) {
+      if (!(cfg.projects || []).some((p) => p.id === matched.project.id)) {
+        store.upsertProject(matched.project)
+      }
+      store.updateConfig({
+        activeProjectId: matched.project.id,
+        ...(matched.conversation ? { activeConversationId: matched.conversation.id } : {}),
+      })
+      broadcastState()
+    } else if (matched.conversation) {
+      store.updateConfig({ activeConversationId: matched.conversation.id })
+      broadcastState()
+    }
+  }
+
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const { x: dx, y: dy, width: dw, height: dh } = display.workArea
@@ -267,11 +291,34 @@ async function enhanceSelectedTextFlow() {
     ? detectProfileForApp(fg, cfg.activeProfileId)
     : cfg.activeProfileId
   const profile = store.getProfile(profileId)
-  const activeProject = store.getActiveProject()
-  const activeConv = cfg.activeConversationId ? getAntigravityConversation(cfg.activeConversationId) : null
+
+  // Auto-detect matching project & session for the active window (Antigravity / Claude Code / IDE)
+  let activeProject = store.getActiveProject()
+  let activeConv = cfg.activeConversationId ? getAntigravityConversation(cfg.activeConversationId) : null
+  let claudeSessionBlock = ''
+  if (cfg.autoDetectCodingApp && fg) {
+    const matched = matchProjectForWindow(fg, cfg.projects || [], searchAntigravityConversations(''))
+    if (matched.project) {
+      activeProject = matched.project
+      if (!(cfg.projects || []).some((p) => p.id === matched.project.id)) store.upsertProject(matched.project)
+      store.updateConfig({ activeProjectId: matched.project.id })
+    }
+    if (matched.conversation) {
+      activeConv = matched.conversation
+      store.updateConfig({ activeConversationId: matched.conversation.id })
+    }
+    if (matched.appType === 'claude-code') {
+      const cc = getLatestClaudeCodeSession(activeProject?.path)
+      if (cc?.recentPrompts?.length) {
+        claudeSessionBlock = `\nRECENT CLAUDE CODE SESSION CONTEXT:\n${cc.recentPrompts.map((p) => `- ${p}`).join('\n')}`
+      }
+    }
+  }
+
   const projectContext = [
     activeProject ? buildProjectContextBlock(activeProject, store.getHistory()) : '',
     activeConv ? buildConversationContextBlock(activeConv) : '',
+    claudeSessionBlock,
   ]
     .filter(Boolean)
     .join('\n')
@@ -518,6 +565,12 @@ function setupIpc() {
     const list = store.removeProject(id)
     broadcastState()
     return list
+  })
+
+  ipcMain.handle('pf:open-project-folder', async (_e, dirPath) => {
+    if (!dirPath || typeof dirPath !== 'string' || !fs.existsSync(dirPath)) return false
+    const err = await shell.openPath(dirPath)
+    return !err
   })
 
   ipcMain.handle('pf:search-ag-conversations', (_e, query, forceRefresh) => {

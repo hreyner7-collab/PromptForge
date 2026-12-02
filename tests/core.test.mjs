@@ -10,7 +10,13 @@ const { detectProfileForApp, BUILTIN_PROFILES } = require('../electron/profiles.
 const { cleanModelOutput, pickBestChatModel, localRuleEnhance, enhanceText, PROVIDER_DEFAULTS } = require('../electron/providers.cjs')
 const { JsonStore } = require('../electron/store.cjs')
 const { compareVersions, parseLatestRelease } = require('../electron/updater.cjs')
-const { inspectProject, buildProjectContextBlock, deduplicateProjectsByRecency } = require('../electron/projects.cjs')
+const {
+  inspectProject,
+  buildProjectContextBlock,
+  deduplicateProjectsByRecency,
+  getAvailableDrives,
+  matchProjectForWindow,
+} = require('../electron/projects.cjs')
 const {
   extractUserRequestText,
   searchAntigravityConversations,
@@ -173,6 +179,40 @@ test('deduplicateProjectsByRecency keeps only the most recently updated copy per
   assert.equal(deduped[0].id, 'newest')
   assert.equal(deduped[0].olderCopiesCount, 2)
   assert.equal(deduped[1].id, 'other')
+})
+
+test('getAvailableDrives and matchProjectForWindow auto-select matching project & session', () => {
+  const drives = getAvailableDrives()
+  assert.ok(drives.length >= 1)
+
+  const projects = [
+    { id: 'pf', name: 'PromptForge', folderName: 'PromptForge', path: 'C:\\Users\\test\\PromptForge' },
+    { id: 'sm', name: 'SimpMusic', folderName: 'SimpMusic', path: 'C:\\Users\\test\\SimpMusic' },
+  ]
+  const convs = [
+    {
+      id: '336e2192-c7b7-4871-98d0-a31fbc948045',
+      sessionName: 'simpmusic best one',
+      primaryProject: { path: 'C:\\Users\\test\\SimpMusic' },
+    },
+  ]
+
+  const agMatch = matchProjectForWindow(
+    { processName: 'Antigravity.exe', windowTitle: 'simpmusic best one — Antigravity' },
+    projects,
+    convs,
+  )
+  assert.equal(agMatch.appType, 'antigravity')
+  assert.equal(agMatch.conversation?.id, '336e2192-c7b7-4871-98d0-a31fbc948045')
+  assert.equal(agMatch.project?.id, 'sm')
+
+  const ccMatch = matchProjectForWindow(
+    { processName: 'WindowsTerminal.exe', windowTitle: 'claude — PromptForge' },
+    projects,
+    convs,
+  )
+  assert.equal(ccMatch.appType, 'claude-code')
+  assert.equal(ccMatch.project?.id, 'pf')
 })
 
 test('JsonStore persists config, custom profiles, and history', () => {

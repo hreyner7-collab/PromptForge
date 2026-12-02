@@ -166,6 +166,7 @@ declare global {
       addProjectFolder: () => Promise<ProjectInfo | null>
       refreshProject: (id: string) => Promise<ProjectInfo | null>
       removeProject: (id: string) => Promise<ProjectInfo[]>
+      openProjectFolder: (dirPath: string) => Promise<boolean>
       searchAntigravityConversations: (query?: string, forceRefresh?: boolean) => Promise<AntigravityConversation[]>
       getAntigravityConversation: (id: string) => Promise<AntigravityConversation | null>
       selectProjectFromConversation: (

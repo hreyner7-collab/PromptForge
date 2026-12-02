@@ -30,9 +30,19 @@ const SKIP_DIRS = new Set([
   'coverage',
   'AppData',
   '$Recycle.Bin',
+  '$WinREAgent',
+  'System Volume Information',
+  'PerfLogs',
+  'Recovery',
+  'ProgramData',
   'Windows',
   'Program Files',
   'Program Files (x86)',
+  'MSOCache',
+  'Intel',
+  'AMD',
+  'NVIDIA',
+  'WindowsApps',
 ])
 
 const PROJECT_MARKERS = [
@@ -49,6 +59,20 @@ const PROJECT_MARKERS = [
   '.git',
 ]
 
+function getAvailableDrives() {
+  if (process.platform !== 'win32') return ['/']
+  const drives = []
+  for (let code = 67; code <= 90; code++) {
+    const drive = `${String.fromCharCode(code)}:\\`
+    try {
+      if (fs.existsSync(drive)) drives.push(drive)
+    } catch {
+      /* ignore inaccessible drive */
+    }
+  }
+  return drives
+}
+
 function getDefaultScanRoots() {
   const home = os.homedir()
   const candidates = [
@@ -56,14 +80,13 @@ function getDefaultScanRoots() {
     path.join(home, 'Desktop'),
     path.join(home, 'Documents'),
     path.join(home, 'Projects'),
-    path.join(home, 'projects'),
     path.join(home, 'Code'),
     path.join(home, 'Dev'),
     path.join(home, 'source', 'repos'),
     path.join(home, 'IdeaProjects'),
     path.join(home, 'StudioProjects'),
-    'C:\\Projects',
-    'C:\\dev',
+    home,
+    ...getAvailableDrives(),
   ]
   const seen = new Set()
   const roots = []
@@ -309,15 +332,19 @@ function deduplicateProjectsByRecency(projects) {
   return Array.from(byName.values()).sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
 }
 
-function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProjects = 50) {
+function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 3, maxProjects = 80) {
   const found = []
   const visited = new Set()
+  let dirsScanned = 0
+  const MAX_DIRS = 5000
+  const sysDriveUsers = path.join(path.parse(os.homedir()).root, 'Users').toLowerCase()
 
   function walk(dir, depth) {
-    if (found.length >= maxProjects || depth > maxDepth) return
+    if (found.length >= maxProjects || depth > maxDepth || dirsScanned >= MAX_DIRS) return
     const key = dir.toLowerCase()
     if (visited.has(key)) return
     visited.add(key)
+    dirsScanned++
 
     let entries
     try {
@@ -327,15 +354,18 @@ function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProject
     }
 
     for (const entry of entries) {
-      if (found.length >= maxProjects) break
+      if (found.length >= maxProjects || dirsScanned >= MAX_DIRS) break
       if (!entry.isDirectory()) continue
       if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue
 
       const full = path.join(dir, entry.name)
+      // Avoid traversing other Windows accounts under C:\Users (current user's home is already scanned)
+      if (full.toLowerCase() === sysDriveUsers) continue
+
       if (isProjectDir(full)) {
-        const info = inspectProject(full)
+        // Fast mode (no git.exe spawns) so whole-PC scans finish quickly without freezing UI
+        const info = inspectProject(full, { fast: true })
         if (info) found.push(info)
-        // Don't recurse inside a detected project (avoids scanning nested sub-packages)
         continue
       }
       if (depth + 1 <= maxDepth) {
@@ -345,8 +375,9 @@ function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProject
   }
 
   for (const root of roots) {
-    if (isProjectDir(root)) {
-      const info = inspectProject(root)
+    if (found.length >= maxProjects || dirsScanned >= MAX_DIRS) break
+    if (isProjectDir(root) && root.toLowerCase() !== os.homedir().toLowerCase()) {
+      const info = inspectProject(root, { fast: true })
       if (info && !found.some((p) => p.id === info.id)) found.push(info)
     }
     walk(root, 0)
@@ -354,6 +385,119 @@ function scanForProjects(roots = getDefaultScanRoots(), maxDepth = 2, maxProject
 
   // Keep only the most recently updated copy when multiple versions of the same app exist
   return deduplicateProjectsByRecency(found)
+}
+
+function matchProjectForWindow(fgAppInfo, projects = [], conversations = []) {
+  if (!fgAppInfo) return { project: null, conversation: null, appType: '' }
+  const proc = String(fgAppInfo.processName || '')
+  const title = String(fgAppInfo.windowTitle || '')
+  const titleLow = title.toLowerCase()
+  const hayLow = `${proc} ${title}`.toLowerCase()
+
+  const isAntigravity = /antigravity/i.test(hayLow)
+  const isClaudeCode = /claude|windowsterminal|wt\.exe|powershell|pwsh|cmd\.exe|warp|alacritty|wezterm/i.test(hayLow)
+
+  let matchedConv = null
+  if (isAntigravity && conversations.length) {
+    matchedConv =
+      conversations.find((c) => c.sessionName && titleLow.includes(c.sessionName.toLowerCase())) ||
+      conversations[0] ||
+      null
+  }
+
+  let matchedProject = null
+  if (matchedConv?.primaryProject) {
+    matchedProject =
+      projects.find((p) => p.path.toLowerCase() === matchedConv.primaryProject.path.toLowerCase()) ||
+      inspectProject(matchedConv.primaryProject.path, { fast: true })
+  }
+
+  if (!matchedProject && titleLow) {
+    // Match longest project name / folderName contained in window title
+    const sorted = [...projects].sort((a, b) => (b.name?.length || 0) - (a.name?.length || 0))
+    matchedProject =
+      sorted.find(
+        (p) =>
+          (p.name && p.name.length >= 3 && titleLow.includes(p.name.toLowerCase())) ||
+          (p.folderName && p.folderName.length >= 3 && titleLow.includes(p.folderName.toLowerCase())),
+      ) || null
+  }
+
+  return {
+    project: matchedProject,
+    conversation: matchedConv,
+    appType: isAntigravity ? 'antigravity' : isClaudeCode ? 'claude-code' : '',
+  }
+}
+
+function getLatestClaudeCodeSession(projectPath, claudeDir = path.join(os.homedir(), '.claude', 'projects')) {
+  try {
+    if (!fs.existsSync(claudeDir)) return null
+    const folders = fs.readdirSync(claudeDir, { withFileTypes: true }).filter((e) => e.isDirectory())
+    if (!folders.length) return null
+
+    const encodedTarget = projectPath
+      ? projectPath.replace(/[:\\/]+/g, '-').toLowerCase()
+      : ''
+
+    let bestFile = null
+    let bestMtime = 0
+    for (const f of folders) {
+      if (encodedTarget && !f.name.toLowerCase().includes(path.basename(projectPath).toLowerCase())) {
+        continue
+      }
+      const dir = path.join(claudeDir, f.name)
+      const files = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.jsonl'))
+      for (const jf of files) {
+        const full = path.join(dir, jf.name)
+        const m = fs.statSync(full).mtimeMs
+        if (m > bestMtime) {
+          bestMtime = m
+          bestFile = full
+        }
+      }
+    }
+    if (!bestFile) return null
+
+    const stat = fs.statSync(bestFile)
+    const readLen = Math.min(stat.size, 131072)
+    const fd = fs.openSync(bestFile, 'r')
+    let raw = ''
+    try {
+      const buf = Buffer.alloc(readLen)
+      fs.readSync(fd, buf, 0, readLen, Math.max(0, stat.size - readLen))
+      raw = buf.toString('utf8')
+    } finally {
+      fs.closeSync(fd)
+    }
+
+    const recentPrompts = []
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line || !line.includes('"user"')) continue
+      try {
+        const obj = JSON.parse(line)
+        const content = obj?.message?.content
+        const text =
+          typeof content === 'string'
+            ? content
+            : Array.isArray(content)
+              ? content.map((c) => (typeof c === 'string' ? c : c?.text || '')).join(' ')
+              : ''
+        const clean = text.replace(/\s+/g, ' ').trim()
+        if (clean && clean.length > 2) recentPrompts.push(clean.slice(0, 140))
+      } catch {
+        /* ignore malformed line */
+      }
+    }
+    if (!recentPrompts.length) return null
+    return {
+      sessionId: path.basename(bestFile, '.jsonl'),
+      recentPrompts: recentPrompts.slice(-3),
+      updatedAt: new Date(bestMtime).toISOString(),
+    }
+  } catch {
+    return null
+  }
 }
 
 function buildProjectContextBlock(project, projectHistory = []) {
@@ -426,11 +570,14 @@ function findEnclosingProjectRoot(targetPath) {
 }
 
 module.exports = {
+  getAvailableDrives,
   getDefaultScanRoots,
   isProjectDir,
   findEnclosingProjectRoot,
   deduplicateProjectsByRecency,
   inspectProject,
   scanForProjects,
+  matchProjectForWindow,
+  getLatestClaudeCodeSession,
   buildProjectContextBlock,
 }

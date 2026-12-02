@@ -23,6 +23,7 @@ import {
   Download,
   FolderGit2,
   FolderPlus,
+  FolderOpen,
   GitBranch,
   Search,
   MessageSquare,
@@ -442,9 +443,18 @@ export const App: React.FC = () => {
                       Context &amp; history active — vague prompts like &ldquo;make the app better&rdquo; automatically target this app.
                     </span>
                   </span>
-                  <button className="btn sm" onClick={() => setTab('projects')}>
-                    Manage
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="btn sm"
+                      onClick={() => window.promptforge.openProjectFolder(activeProject.path)}
+                      title="Open project folder in File Explorer"
+                    >
+                      <FolderOpen size={12} /> Open Folder
+                    </button>
+                    <button className="btn sm" onClick={() => setTab('projects')}>
+                      Manage
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -656,6 +666,13 @@ export const App: React.FC = () => {
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button
                         className="btn sm"
+                        onClick={() => window.promptforge.openProjectFolder(activeProject.path)}
+                        title="Open project folder in File Explorer"
+                      >
+                        <FolderOpen size={12} /> Open Folder
+                      </button>
+                      <button
+                        className="btn sm"
                         onClick={() => window.promptforge.refreshProject(activeProject.id)}
                       >
                         <RefreshCw size={12} /> Refresh Context
@@ -765,6 +782,13 @@ export const App: React.FC = () => {
                           </button>
                           <button
                             className="btn sm"
+                            onClick={() => window.promptforge.openProjectFolder(proj.path)}
+                            title="Open folder in File Explorer"
+                          >
+                            <FolderOpen size={12} />
+                          </button>
+                          <button
+                            className="btn sm"
                             onClick={() => window.promptforge.refreshProject(proj.id)}
                             title="Rescan project metadata & git commits"
                           >
@@ -865,11 +889,19 @@ export const App: React.FC = () => {
                             </button>
                             <button
                               className={`btn sm ${isLinked ? 'primary' : ''}`}
-                              onClick={() => {
-                                window.promptforge.updateConfig({
-                                  activeConversationId: isLinked ? null : conv.id,
-                                })
-                                if (!isLinked) setTab('enhance')
+                              onClick={async () => {
+                                if (isLinked) {
+                                  await window.promptforge.updateConfig({ activeConversationId: null })
+                                } else if (conv.primaryProject?.path) {
+                                  await window.promptforge.selectProjectFromConversation(
+                                    conv.id,
+                                    conv.primaryProject.path,
+                                  )
+                                  setTab('enhance')
+                                } else {
+                                  await window.promptforge.updateConfig({ activeConversationId: conv.id })
+                                  setTab('enhance')
+                                }
                               }}
                             >
                               {isLinked ? 'Linked Context' : 'Use as Context'}
