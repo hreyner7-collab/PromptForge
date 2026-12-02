@@ -143,7 +143,8 @@ function parseReadmeSummary(dir) {
   return { title: '', description: '' }
 }
 
-function inspectProject(dirPath) {
+function inspectProject(dirPath, options = {}) {
+  const skipGit = Boolean(options.fast)
   const folderName = path.basename(dirPath)
   let entries = []
   try {
@@ -223,7 +224,7 @@ function inspectProject(dirPath) {
   }
 
   // 6. README enrichment
-  const readme = parseReadmeSummary(dirPath)
+  const readme = skipGit ? { title: '', description: '' } : parseReadmeSummary(dirPath)
   if (!displayName && readme.title) displayName = readme.title
   if (!description && readme.description) description = readme.description
   if (!displayName) displayName = folderName
@@ -234,11 +235,11 @@ function inspectProject(dirPath) {
     .map((e) => e.name)
     .slice(0, 12)
 
-  // Git metadata + real last-updated timestamp
+  // Git metadata + real last-updated timestamp (skipped in fast mode to avoid blocking UI)
   let gitBranch = ''
   let recentCommits = []
   let latestCommitMs = 0
-  if (entryNames.has('.git')) {
+  if (!skipGit && entryNames.has('.git')) {
     gitBranch = runGit(dirPath, ['rev-parse', '--abbrev-ref', 'HEAD'])
     const log = runGit(dirPath, ['log', '-n', '6', '--pretty=format:%s'])
     if (log) recentCommits = log.split(/\r?\n/).filter(Boolean)
@@ -250,6 +251,7 @@ function inspectProject(dirPath) {
   for (const probe of [
     dirPath,
     path.join(dirPath, '.git', 'index'),
+    path.join(dirPath, '.git', 'HEAD'),
     path.join(dirPath, 'package.json'),
     path.join(dirPath, 'settings.gradle.kts'),
     path.join(dirPath, 'build.gradle.kts'),

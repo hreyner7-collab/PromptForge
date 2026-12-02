@@ -33,6 +33,13 @@ if (!gotLock) {
   app.quit()
 }
 
+process.on('uncaughtException', (err) => {
+  console.error('[PromptForge] Uncaught exception:', err)
+})
+process.on('unhandledRejection', (err) => {
+  console.error('[PromptForge] Unhandled rejection:', err)
+})
+
 let store = null
 let mainWindow = null
 let panelWindow = null
@@ -513,8 +520,8 @@ function setupIpc() {
     return list
   })
 
-  ipcMain.handle('pf:search-ag-conversations', (_e, query) => {
-    return searchAntigravityConversations(query)
+  ipcMain.handle('pf:search-ag-conversations', (_e, query, forceRefresh) => {
+    return searchAntigravityConversations(query, { forceRefresh: Boolean(forceRefresh) })
   })
 
   ipcMain.handle('pf:get-ag-conversation', (_e, id) => {

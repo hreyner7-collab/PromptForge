@@ -114,17 +114,20 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (tab !== 'antigravity') return
     let cancelled = false
-    setAgLoading(true)
-    window.promptforge
-      .searchAntigravityConversations(agQuery)
-      .then((list) => {
-        if (!cancelled) setAgConversations(list)
-      })
-      .finally(() => {
-        if (!cancelled) setAgLoading(false)
-      })
+    const timer = setTimeout(() => {
+      setAgLoading(true)
+      window.promptforge
+        .searchAntigravityConversations(agQuery)
+        .then((list) => {
+          if (!cancelled) setAgConversations(list)
+        })
+        .finally(() => {
+          if (!cancelled) setAgLoading(false)
+        })
+    }, agQuery ? 120 : 0)
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [tab, agQuery])
 
@@ -599,12 +602,12 @@ export const App: React.FC = () => {
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Search size={14} />
-                  <strong style={{ fontSize: 13 }}>Find Project Folder by Antigravity Conversation ID</strong>
+                  <strong style={{ fontSize: 13 }}>Find Project Folder by Antigravity Session Name or ID</strong>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
                     className="field"
-                    placeholder="Paste Antigravity Conversation ID (e.g. 4058b52e-3fed-458d-9f40-62e3bb90ce1c or 4058b52e)..."
+                    placeholder="Type session name (e.g. simpmusic best one) or Conversation ID (e.g. 336e2192)..."
                     value={convLookupId}
                     onChange={(e) => setConvLookupId(e.target.value)}
                     onKeyDown={(e) => {
@@ -787,10 +790,10 @@ export const App: React.FC = () => {
             <>
               <div className="page-header">
                 <div>
-                  <h1 className="page-title">Antigravity Conversation ID Search</h1>
+                  <h1 className="page-title">Antigravity Session &amp; ID Search</h1>
                   <p className="page-subtitle">
-                    Search your local Antigravity chats by Conversation ID (UUID) or topic, copy IDs in one click, or
-                    attach a conversation as context for your next prompt.
+                    Search your Antigravity sessions by <strong>session name</strong> (including renamed chats) or{' '}
+                    <strong>Conversation ID</strong>, and jump straight to the most recently updated project folder.
                   </p>
                 </div>
                 <button
@@ -798,7 +801,7 @@ export const App: React.FC = () => {
                   onClick={async () => {
                     setAgLoading(true)
                     try {
-                      setAgConversations(await window.promptforge.searchAntigravityConversations(agQuery))
+                      setAgConversations(await window.promptforge.searchAntigravityConversations(agQuery, true))
                     } finally {
                       setAgLoading(false)
                     }
@@ -811,7 +814,7 @@ export const App: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <input
                   className="field"
-                  placeholder="Paste full/partial Conversation ID (e.g. 4058b52e...) or search by topic..."
+                  placeholder="Search by session name (e.g. simpmusic best one), Conversation ID, or project..."
                   value={agQuery}
                   onChange={(e) => setAgQuery(e.target.value)}
                 />
@@ -844,7 +847,10 @@ export const App: React.FC = () => {
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                          <strong style={{ fontSize: 14 }}>{conv.title}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 14 }}>{conv.title}</strong>
+                            {conv.pinned && <span className="free-pill" style={{ fontSize: 10 }}>Pinned</span>}
+                          </div>
                           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                             <button
                               className="btn sm"

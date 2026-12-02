@@ -114,13 +114,21 @@ test('inspectProject extracts real app name, stack, commits, and builds context 
   assert.match(block, /add auto updater to settings/)
 })
 
-test('antigravity conversation search parses transcripts and matches by ID or topic', () => {
-  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-ag-brain-'))
+test('antigravity conversation search reads session names from annotations and matches by name or ID', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-ag-root-'))
+  const tmpBrain = path.join(tmpRoot, 'brain')
+  const tmpAnn = path.join(tmpRoot, 'annotations')
   try {
     const id = '4058b52e-3fed-458d-9f40-62e3bb90ce1c'
     const logDir = path.join(tmpBrain, id, '.system_generated', 'logs')
     fs.mkdirSync(logDir, { recursive: true })
+    fs.mkdirSync(tmpAnn, { recursive: true })
     const repoPath = path.resolve('.')
+    fs.writeFileSync(
+      path.join(tmpAnn, `${id}.pbtxt`),
+      'title:"simpmusic best one"  last_user_view_time:{seconds:1796229926  nanos:0}  pinned:true\n',
+      'utf8',
+    )
     fs.writeFileSync(
       path.join(logDir, 'transcript.jsonl'),
       JSON.stringify({
@@ -133,20 +141,22 @@ test('antigravity conversation search parses transcripts and matches by ID or to
 
     assert.equal(extractUserRequestText('<USER_REQUEST>\n  hello world \n</USER_REQUEST>'), 'hello world')
 
+    const bySessionName = searchAntigravityConversations('simpmusic best one', { brainDir: tmpBrain })
+    assert.equal(bySessionName.length, 1)
+    assert.equal(bySessionName[0].id, id)
+    assert.equal(bySessionName[0].title, 'simpmusic best one')
+    assert.equal(bySessionName[0].pinned, true)
+    assert.equal(bySessionName[0].primaryProject?.name, 'PromptForge')
+    assert.equal(bySessionName[0].primaryProject?.path.toLowerCase(), repoPath.toLowerCase())
+
     const byId = searchAntigravityConversations('4058b52e', { brainDir: tmpBrain })
     assert.equal(byId.length, 1)
-    assert.equal(byId[0].id, id)
-    assert.match(byId[0].title, /Build PromptForge auto updater/)
-    assert.equal(byId[0].primaryProject?.name, 'PromptForge')
-    assert.equal(byId[0].primaryProject?.path.toLowerCase(), repoPath.toLowerCase())
 
-    const byTopic = searchAntigravityConversations('auto updater', { brainDir: tmpBrain })
-    assert.equal(byTopic.length, 1)
-
-    const ctx = buildConversationContextBlock(byId[0])
+    const ctx = buildConversationContextBlock(bySessionName[0])
+    assert.match(ctx, /Session Name: simpmusic best one/)
     assert.match(ctx, /conversation:\/\/4058b52e-3fed-458d-9f40-62e3bb90ce1c/)
   } finally {
-    fs.rmSync(tmpBrain, { recursive: true, force: true })
+    fs.rmSync(tmpRoot, { recursive: true, force: true })
   }
 })
 

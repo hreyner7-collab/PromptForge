@@ -7,8 +7,39 @@ const { findEnclosingProjectRoot, inspectProject, deduplicateProjectsByRecency }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+// In-memory cache so typing in search filters in <1ms with zero git/disk stalls
+let cachedIndex = { dir: '', at: 0, items: [] }
+const CACHE_TTL_MS = 15000
+
+function getAntigravityRootDir() {
+  return path.join(os.homedir(), '.gemini', 'antigravity')
+}
+
 function getAntigravityBrainDir() {
-  return path.join(os.homedir(), '.gemini', 'antigravity', 'brain')
+  return path.join(getAntigravityRootDir(), 'brain')
+}
+
+function getAntigravityAnnotationsDir(brainDir) {
+  // When using a custom brainDir in tests, look for sibling annotations/ folder
+  return path.join(path.dirname(brainDir || getAntigravityBrainDir()), 'annotations')
+}
+
+function readAnnotationMeta(annotationsDir, id) {
+  const filePath = path.join(annotationsDir, `${id}.pbtxt`)
+  try {
+    if (!fs.existsSync(filePath)) return null
+    const raw = fs.readFileSync(filePath, 'utf8')
+    const titleMatch = raw.match(/title:\s*"((?:\\.|[^"\\])*)"/)
+    const title = titleMatch
+      ? titleMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim()
+      : ''
+    const pinned = /\bpinned:\s*true\b/.test(raw)
+    const viewMatch = raw.match(/last_user_view_time:\s*\{\s*seconds:\s*(\d+)/)
+    const lastViewedMs = viewMatch ? Number(viewMatch[1]) * 1000 : 0
+    return { title, pinned, lastViewedMs }
+  } catch {
+    return null
+  }
 }
 
 function extractUserRequestText(rawContent) {
@@ -18,36 +49,31 @@ function extractUserRequestText(rawContent) {
   return body.replace(/\s+/g, ' ').trim()
 }
 
-function extractProjectFoldersFromRaw(rawText) {
+function extractProjectFoldersFromRaw(rawText, fastProjectCache) {
   if (!rawText) return []
-  // Unescape common JSON escape sequences so Windows paths stop cleanly at newlines/tabs
   const unescaped = rawText
     .replace(/\\r\\n|\\n|\\r|\\t/g, '\n')
     .replace(/\\\\/g, '\\')
   const rx = /[A-Z]:\\[^"'`<>\r\n\t*?|:]{3,180}/g
   const counts = new Map()
-  const inspectedPaths = new Map()
+  const resolvedPaths = new Map()
   let m
   let scanned = 0
-  while ((m = rx.exec(unescaped)) !== null && scanned < 600) {
+  while ((m = rx.exec(unescaped)) !== null && scanned < 400) {
     scanned++
     let candidate = m[0].replace(/[\\,.;:)\]}]+$/, '').trim()
-    if (
-      !candidate ||
-      /\\\.|AppData|Program Files|Windows\\|Temp\\|node_modules/i.test(candidate)
-    ) {
+    if (!candidate || /\\\.|AppData|Program Files|Windows\\|Temp\\|node_modules/i.test(candidate)) {
       continue
     }
-    // Trim trailing words after spaces if the full path doesn't exist
     if (!fs.existsSync(candidate)) {
       const cut = candidate.split(/\s+/)[0].replace(/[\\,.;:)\]}]+$/, '')
       if (cut && fs.existsSync(cut)) candidate = cut
       else continue
     }
-    let root = inspectedPaths.get(candidate)
+    let root = resolvedPaths.get(candidate)
     if (root === undefined) {
       root = findEnclosingProjectRoot(candidate)
-      inspectedPaths.set(candidate, root)
+      resolvedPaths.set(candidate, root)
     }
     if (root && !/\\\./.test(root)) {
       const key = root.toLowerCase()
@@ -58,7 +84,13 @@ function extractProjectFoldersFromRaw(rawText) {
   }
 
   const detailed = Array.from(counts.values()).map(({ path: dirPath, hits }) => {
-    const info = inspectProject(dirPath)
+    const cacheKey = dirPath.toLowerCase()
+    let info = fastProjectCache?.get(cacheKey)
+    if (!info) {
+      // Fast mode: zero git.exe spawns so UI never freezes or crashes!
+      info = inspectProject(dirPath, { fast: true })
+      if (info && fastProjectCache) fastProjectCache.set(cacheKey, info)
+    }
     return info
       ? {
           id: info.id,
@@ -70,7 +102,7 @@ function extractProjectFoldersFromRaw(rawText) {
           hits,
         }
       : {
-          id: Buffer.from(dirPath.toLowerCase()).toString('base64url'),
+          id: Buffer.from(cacheKey).toString('base64url'),
           name: path.basename(dirPath),
           path: dirPath,
           stack: [],
@@ -80,14 +112,13 @@ function extractProjectFoldersFromRaw(rawText) {
         }
   })
 
-  // Deduplicate multiple copies of the same app -> keep the most recently updated copy!
   const deduped = deduplicateProjectsByRecency(detailed)
-  // Pick the single best match: prefer most recently updated (and referenced in this chat)
   deduped.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0) || (b.hits || 0) - (a.hits || 0))
   return deduped.slice(0, 1)
 }
 
-function readConversationSummary(convDir, id) {
+function readConversationSummary(convDir, id, annotationsDir, fastProjectCache) {
+  const annotation = readAnnotationMeta(annotationsDir, id)
   const transcriptPath = path.join(convDir, '.system_generated', 'logs', 'transcript.jsonl')
   let mtimeMs = 0
   try {
@@ -97,6 +128,9 @@ function readConversationSummary(convDir, id) {
   } catch {
     mtimeMs = 0
   }
+  if (annotation?.lastViewedMs && annotation.lastViewedMs > mtimeMs) {
+    mtimeMs = annotation.lastViewedMs
+  }
 
   const userMessages = []
   let createdAt = ''
@@ -104,20 +138,27 @@ function readConversationSummary(convDir, id) {
 
   if (fs.existsSync(transcriptPath)) {
     try {
-      // Read up to 512KB of compact transcript.jsonl so scanning 50+ chats stays instant
       const stat = fs.statSync(transcriptPath)
-      const readLen = Math.min(stat.size, 524288)
       const fd = fs.openSync(transcriptPath, 'r')
       let raw = ''
       try {
-        const buf = Buffer.alloc(readLen)
-        fs.readSync(fd, buf, 0, readLen, 0)
-        raw = buf.toString('utf8')
+        if (stat.size <= 327680) {
+          const buf = Buffer.alloc(stat.size)
+          fs.readSync(fd, buf, 0, stat.size, 0)
+          raw = buf.toString('utf8')
+        } else {
+          // Read head (128KB) + tail (256KB) so we capture both first prompt and most recent project paths
+          const head = Buffer.alloc(131072)
+          const tail = Buffer.alloc(262144)
+          fs.readSync(fd, head, 0, head.length, 0)
+          fs.readSync(fd, tail, 0, tail.length, stat.size - tail.length)
+          raw = head.toString('utf8') + '\n' + tail.toString('utf8')
+        }
       } finally {
         fs.closeSync(fd)
       }
 
-      detectedProjects = extractProjectFoldersFromRaw(raw)
+      detectedProjects = extractProjectFoldersFromRaw(raw, fastProjectCache)
 
       for (const line of raw.split(/\r?\n/)) {
         if (!line || !line.includes('"USER_INPUT"')) continue
@@ -149,15 +190,18 @@ function readConversationSummary(convDir, id) {
     artifacts = []
   }
 
-  const title = userMessages[0]
-    ? userMessages[0].slice(0, 95)
-    : artifacts[0]
-      ? `Artifact: ${artifacts[0]}`
-      : `Conversation ${id.slice(0, 8)}`
+  const sessionName = annotation?.title || ''
+  const firstPrompt = userMessages[0] ? userMessages[0].slice(0, 95) : ''
+  const title =
+    sessionName ||
+    firstPrompt ||
+    (artifacts[0] ? `Artifact: ${artifacts[0]}` : `Conversation ${id.slice(0, 8)}`)
 
   return {
     id,
     title,
+    sessionName,
+    pinned: Boolean(annotation?.pinned),
     createdAt: createdAt || (mtimeMs ? new Date(mtimeMs).toISOString() : ''),
     updatedAt: mtimeMs ? new Date(mtimeMs).toISOString() : '',
     mtimeMs,
@@ -170,11 +214,19 @@ function readConversationSummary(convDir, id) {
   }
 }
 
-function searchAntigravityConversations(query = '', options = {}) {
-  const brainDir = options.brainDir || getAntigravityBrainDir()
-  const limit = options.limit || 60
+function loadAllConversations(brainDir, forceRefresh = false) {
+  const now = Date.now()
+  if (
+    !forceRefresh &&
+    cachedIndex.dir === brainDir &&
+    now - cachedIndex.at < CACHE_TTL_MS &&
+    cachedIndex.items.length > 0
+  ) {
+    return cachedIndex.items
+  }
   if (!fs.existsSync(brainDir)) return []
 
+  const annotationsDir = getAntigravityAnnotationsDir(brainDir)
   let dirs = []
   try {
     dirs = fs
@@ -184,36 +236,62 @@ function searchAntigravityConversations(query = '', options = {}) {
     return []
   }
 
-  const q = String(query || '').trim().toLowerCase()
-  const results = []
+  const fastProjectCache = new Map()
+  const items = dirs.map((d) =>
+    readConversationSummary(path.join(brainDir, d.name), d.name, annotationsDir, fastProjectCache),
+  )
+  items.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
 
-  for (const d of dirs) {
-    const summary = readConversationSummary(path.join(brainDir, d.name), d.name)
-    if (q) {
+  if (brainDir === getAntigravityBrainDir()) {
+    cachedIndex = { dir: brainDir, at: now, items }
+  }
+  return items
+}
+
+function invalidateConversationCache() {
+  cachedIndex = { dir: '', at: 0, items: [] }
+}
+
+function searchAntigravityConversations(query = '', options = {}) {
+  const brainDir = options.brainDir || getAntigravityBrainDir()
+  const limit = options.limit || 60
+  const all = loadAllConversations(brainDir, Boolean(options.forceRefresh))
+  const q = String(query || '').trim().toLowerCase()
+  if (!q) return all.slice(0, limit)
+
+  const scored = []
+  for (const item of all) {
+    const nameLow = (item.sessionName || item.title || '').toLowerCase()
+    const idLow = item.id.toLowerCase()
+    let score = 0
+    if (nameLow === q || idLow === q) score = 100
+    else if (nameLow.startsWith(q) || idLow.startsWith(q)) score = 80
+    else if (nameLow.includes(q)) score = 60
+    else if (idLow.includes(q)) score = 50
+    else {
       const hay = [
-        summary.id,
-        summary.title,
-        ...summary.recentMessages,
-        ...summary.artifacts,
-        ...(summary.detectedProjects || []).map((p) => `${p.name} ${p.path}`),
+        ...item.recentMessages,
+        ...item.artifacts,
+        ...(item.detectedProjects || []).map((p) => `${p.name} ${p.path}`),
       ]
         .join(' ')
         .toLowerCase()
-      if (!hay.includes(q)) continue
+      if (hay.includes(q)) score = 20
     }
-    results.push(summary)
+    if (score > 0) scored.push({ item, score })
   }
 
-  results.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
-  return results.slice(0, limit)
+  scored.sort((a, b) => b.score - a.score || (b.item.mtimeMs || 0) - (a.item.mtimeMs || 0))
+  return scored.slice(0, limit).map((s) => s.item)
 }
 
 function getAntigravityConversation(id, options = {}) {
   if (!id || !UUID_RE.test(String(id).trim())) return null
   const brainDir = options.brainDir || getAntigravityBrainDir()
-  const convDir = path.join(brainDir, String(id).trim())
+  const cleanId = String(id).trim()
+  const convDir = path.join(brainDir, cleanId)
   if (!fs.existsSync(convDir)) return null
-  return readConversationSummary(convDir, String(id).trim())
+  return readConversationSummary(convDir, cleanId, getAntigravityAnnotationsDir(brainDir), new Map())
 }
 
 function buildConversationContextBlock(conv) {
@@ -221,8 +299,8 @@ function buildConversationContextBlock(conv) {
   const lines = [
     '',
     'LINKED ANTIGRAVITY CONVERSATION CONTEXT:',
+    `- Session Name: ${conv.sessionName || conv.title}`,
     `- Conversation ID: ${conv.id} (link: conversation://${conv.id})`,
-    `- Topic: ${conv.title}`,
   ]
   if (conv.recentMessages?.length) {
     lines.push('- Recent user requests in this Antigravity conversation:')
@@ -238,7 +316,9 @@ function buildConversationContextBlock(conv) {
 
 module.exports = {
   getAntigravityBrainDir,
+  readAnnotationMeta,
   extractUserRequestText,
+  invalidateConversationCache,
   searchAntigravityConversations,
   getAntigravityConversation,
   buildConversationContextBlock,

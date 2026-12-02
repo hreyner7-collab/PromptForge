@@ -18,7 +18,8 @@ contextBridge.exposeInMainWorld('promptforge', {
   addProjectFolder: () => ipcRenderer.invoke('pf:add-project-folder'),
   refreshProject: (id) => ipcRenderer.invoke('pf:refresh-project', id),
   removeProject: (id) => ipcRenderer.invoke('pf:remove-project', id),
-  searchAntigravityConversations: (query) => ipcRenderer.invoke('pf:search-ag-conversations', query),
+  searchAntigravityConversations: (query, forceRefresh) =>
+    ipcRenderer.invoke('pf:search-ag-conversations', query, Boolean(forceRefresh)),
   getAntigravityConversation: (id) => ipcRenderer.invoke('pf:get-ag-conversation', id),
   selectProjectFromConversation: (conversationId, projectPath) =>
     ipcRenderer.invoke('pf:select-project-from-conversation', { conversationId, projectPath }),

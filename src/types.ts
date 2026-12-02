@@ -55,6 +55,8 @@ export interface DetectedProjectRef {
 export interface AntigravityConversation {
   id: string
   title: string
+  sessionName?: string
+  pinned?: boolean
   createdAt: string
   updatedAt: string
   mtimeMs: number
@@ -164,7 +166,7 @@ declare global {
       addProjectFolder: () => Promise<ProjectInfo | null>
       refreshProject: (id: string) => Promise<ProjectInfo | null>
       removeProject: (id: string) => Promise<ProjectInfo[]>
-      searchAntigravityConversations: (query?: string) => Promise<AntigravityConversation[]>
+      searchAntigravityConversations: (query?: string, forceRefresh?: boolean) => Promise<AntigravityConversation[]>
       getAntigravityConversation: (id: string) => Promise<AntigravityConversation | null>
       selectProjectFromConversation: (
         conversationId: string,
