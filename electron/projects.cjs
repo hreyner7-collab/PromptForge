@@ -356,8 +356,48 @@ function buildProjectContextBlock(project, projectHistory = []) {
   return lines.join('\n')
 }
 
+function findEnclosingProjectRoot(targetPath) {
+  if (!targetPath || typeof targetPath !== 'string') return null
+  let cur = path.resolve(targetPath)
+  const home = os.homedir().toLowerCase()
+  const rootDrive = path.parse(cur).root.toLowerCase()
+
+  try {
+    if (!fs.existsSync(cur)) return null
+    if (fs.statSync(cur).isFile()) cur = path.dirname(cur)
+  } catch {
+    return null
+  }
+
+  let firstMatch = null
+  let rootMatch = null
+  for (let i = 0; i < 12; i++) {
+    const low = cur.toLowerCase()
+    if (low === rootDrive || low === home || low === path.join(home, 'downloads').toLowerCase()) {
+      break
+    }
+    if (isProjectDir(cur)) {
+      if (!firstMatch) firstMatch = cur
+      try {
+        const names = new Set(fs.readdirSync(cur))
+        if (names.has('.git') || names.has('settings.gradle.kts') || names.has('settings.gradle')) {
+          rootMatch = cur
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    const parent = path.dirname(cur)
+    if (parent === cur) break
+    cur = parent
+  }
+  return rootMatch || firstMatch
+}
+
 module.exports = {
   getDefaultScanRoots,
+  isProjectDir,
+  findEnclosingProjectRoot,
   inspectProject,
   scanForProjects,
   buildProjectContextBlock,

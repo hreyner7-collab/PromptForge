@@ -120,12 +120,13 @@ test('antigravity conversation search parses transcripts and matches by ID or to
     const id = '4058b52e-3fed-458d-9f40-62e3bb90ce1c'
     const logDir = path.join(tmpBrain, id, '.system_generated', 'logs')
     fs.mkdirSync(logDir, { recursive: true })
+    const repoPath = path.resolve('.')
     fs.writeFileSync(
       path.join(logDir, 'transcript.jsonl'),
       JSON.stringify({
         type: 'USER_INPUT',
         created_at: '2026-12-02T14:00:00Z',
-        content: '<USER_REQUEST>\nBuild PromptForge auto updater\n</USER_REQUEST>',
+        content: `<USER_REQUEST>\nBuild PromptForge auto updater in ${repoPath}\\src\\App.tsx\n</USER_REQUEST>`,
       }) + '\n',
       'utf8',
     )
@@ -136,6 +137,8 @@ test('antigravity conversation search parses transcripts and matches by ID or to
     assert.equal(byId.length, 1)
     assert.equal(byId[0].id, id)
     assert.match(byId[0].title, /Build PromptForge auto updater/)
+    assert.equal(byId[0].primaryProject?.name, 'PromptForge')
+    assert.equal(byId[0].primaryProject?.path.toLowerCase(), repoPath.toLowerCase())
 
     const byTopic = searchAntigravityConversations('auto updater', { brainDir: tmpBrain })
     assert.equal(byTopic.length, 1)

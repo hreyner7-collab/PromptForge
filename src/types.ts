@@ -39,6 +39,14 @@ export interface ProjectInfo {
   manual?: boolean
 }
 
+export interface DetectedProjectRef {
+  id: string
+  name: string
+  path: string
+  stack: string[]
+  hits: number
+}
+
 export interface AntigravityConversation {
   id: string
   title: string
@@ -48,6 +56,8 @@ export interface AntigravityConversation {
   messageCount: number
   recentMessages: string[]
   artifacts: string[]
+  detectedProjects: DetectedProjectRef[]
+  primaryProject: DetectedProjectRef | null
   path: string
 }
 
@@ -151,6 +161,10 @@ declare global {
       removeProject: (id: string) => Promise<ProjectInfo[]>
       searchAntigravityConversations: (query?: string) => Promise<AntigravityConversation[]>
       getAntigravityConversation: (id: string) => Promise<AntigravityConversation | null>
+      selectProjectFromConversation: (
+        conversationId: string,
+        projectPath?: string,
+      ) => Promise<{ ok: boolean; error?: string; project?: ProjectInfo; conversation?: AntigravityConversation }>
       testProvider: (
         providerId: string,
         cfg: ProviderEntry,

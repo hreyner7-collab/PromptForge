@@ -66,6 +66,9 @@ export const App: React.FC = () => {
   // Projects state
   const [scanningProjects, setScanningProjects] = useState(false)
   const [projectQuery, setProjectQuery] = useState('')
+  const [convLookupId, setConvLookupId] = useState('')
+  const [convLookupMsg, setConvLookupMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [convLookingUp, setConvLookingUp] = useState(false)
 
   // Antigravity Conversation ID search state
   const [agQuery, setAgQuery] = useState('')
@@ -151,6 +154,25 @@ export const App: React.FC = () => {
       await window.promptforge.scanProjects()
     } finally {
       setScanningProjects(false)
+    }
+  }
+
+  const handleFindProjectByConvId = async () => {
+    if (!convLookupId.trim() || convLookingUp) return
+    setConvLookingUp(true)
+    setConvLookupMsg(null)
+    try {
+      const res = await window.promptforge.selectProjectFromConversation(convLookupId.trim())
+      if (res.ok && res.project) {
+        setConvLookupMsg({
+          ok: true,
+          text: `Selected ${res.project.name} (${res.project.path}) from Antigravity chat ${res.conversation?.id.slice(0, 8) || convLookupId.trim()}.`,
+        })
+      } else {
+        setConvLookupMsg({ ok: false, text: res.error || 'Could not find a project folder for that Conversation ID.' })
+      }
+    } finally {
+      setConvLookingUp(false)
     }
   }
 
@@ -574,6 +596,43 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Search size={14} />
+                  <strong style={{ fontSize: 13 }}>Find Project Folder by Antigravity Conversation ID</strong>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="field"
+                    placeholder="Paste Antigravity Conversation ID (e.g. 4058b52e-3fed-458d-9f40-62e3bb90ce1c or 4058b52e)..."
+                    value={convLookupId}
+                    onChange={(e) => setConvLookupId(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleFindProjectByConvId()
+                    }}
+                  />
+                  <button
+                    className="btn primary"
+                    style={{ whiteSpace: 'nowrap' }}
+                    onClick={handleFindProjectByConvId}
+                    disabled={convLookingUp || !convLookupId.trim()}
+                  >
+                    {convLookingUp ? <Loader2 size={14} className="spin" /> : <FolderGit2 size={14} />}
+                    Find &amp; Select Project
+                  </button>
+                </div>
+                {convLookupMsg && (
+                  <div className={`status-banner ${convLookupMsg.ok ? 'ok' : 'err'}`} style={{ fontSize: 12 }}>
+                    <span>{convLookupMsg.text}</span>
+                    {convLookupMsg.ok && (
+                      <button className="btn sm" onClick={() => setTab('enhance')}>
+                        Open Studio
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {activeProject && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'var(--accent)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -821,6 +880,51 @@ export const App: React.FC = () => {
                             <span className="badge">{conv.artifacts.length} artifact(s)</span>
                           )}
                         </div>
+
+                        {conv.detectedProjects?.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+                            {conv.detectedProjects.map((dp) => (
+                              <div
+                                key={dp.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  padding: '7px 10px',
+                                  borderRadius: 9,
+                                  background: 'var(--bg-elevated)',
+                                  border: '1px solid var(--border)',
+                                }}
+                              >
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <FolderGit2 size={13} />
+                                    <strong style={{ fontSize: 12.5 }}>{dp.name}</strong>
+                                    {dp.stack.slice(0, 3).map((s) => (
+                                      <span key={s} className="badge" style={{ fontSize: 10 }}>
+                                        {s}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <span style={{ fontSize: 11, color: 'var(--text-subtle)', wordBreak: 'break-all' }}>
+                                    {dp.path}
+                                  </span>
+                                </div>
+                                <button
+                                  className="btn sm primary"
+                                  style={{ whiteSpace: 'nowrap' }}
+                                  onClick={async () => {
+                                    await window.promptforge.selectProjectFromConversation(conv.id, dp.path)
+                                    setTab('enhance')
+                                  }}
+                                >
+                                  Select Project
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
                         {conv.recentMessages.length > 1 && (
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>

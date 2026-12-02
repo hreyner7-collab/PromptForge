@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { findEnclosingProjectRoot, inspectProject } = require('./projects.cjs')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -15,6 +16,53 @@ function extractUserRequestText(rawContent) {
   const match = rawContent.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i)
   const body = (match ? match[1] : rawContent).trim()
   return body.replace(/\s+/g, ' ').trim()
+}
+
+function extractProjectFoldersFromRaw(rawText) {
+  if (!rawText) return []
+  // Unescape common JSON escape sequences so Windows paths stop cleanly at newlines/tabs
+  const unescaped = rawText
+    .replace(/\\r\\n|\\n|\\r|\\t/g, '\n')
+    .replace(/\\\\/g, '\\')
+  const rx = /[A-Z]:\\[^"'`<>\r\n\t*?|:]{3,180}/g
+  const counts = new Map()
+  const inspectedPaths = new Map()
+  let m
+  let scanned = 0
+  while ((m = rx.exec(unescaped)) !== null && scanned < 600) {
+    scanned++
+    let candidate = m[0].replace(/[\\,.;:)\]}]+$/, '').trim()
+    if (!candidate || /\.gemini|AppData|Program Files|Windows\\|Temp\\|node_modules|\\\.tmp/i.test(candidate)) {
+      continue
+    }
+    // Trim trailing words after spaces if the full path doesn't exist
+    if (!fs.existsSync(candidate)) {
+      const cut = candidate.split(/\s+/)[0].replace(/[\\,.;:)\]}]+$/, '')
+      if (cut && fs.existsSync(cut)) candidate = cut
+      else continue
+    }
+    let root = inspectedPaths.get(candidate)
+    if (root === undefined) {
+      root = findEnclosingProjectRoot(candidate)
+      inspectedPaths.set(candidate, root)
+    }
+    if (root) {
+      const key = root.toLowerCase()
+      const prev = counts.get(key) || { path: root, hits: 0 }
+      prev.hits++
+      counts.set(key, prev)
+    }
+  }
+
+  return Array.from(counts.values())
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, 4)
+    .map(({ path: dirPath, hits }) => {
+      const info = inspectProject(dirPath)
+      return info
+        ? { id: info.id, name: info.name, path: info.path, stack: info.stack, hits }
+        : { id: Buffer.from(dirPath.toLowerCase()).toString('base64url'), name: path.basename(dirPath), path: dirPath, stack: [], hits }
+    })
 }
 
 function readConversationSummary(convDir, id) {
@@ -30,6 +78,7 @@ function readConversationSummary(convDir, id) {
 
   const userMessages = []
   let createdAt = ''
+  let detectedProjects = []
 
   if (fs.existsSync(transcriptPath)) {
     try {
@@ -45,6 +94,8 @@ function readConversationSummary(convDir, id) {
       } finally {
         fs.closeSync(fd)
       }
+
+      detectedProjects = extractProjectFoldersFromRaw(raw)
 
       for (const line of raw.split(/\r?\n/)) {
         if (!line || !line.includes('"USER_INPUT"')) continue
@@ -91,6 +142,8 @@ function readConversationSummary(convDir, id) {
     messageCount: userMessages.length,
     recentMessages: userMessages.slice(-5),
     artifacts,
+    detectedProjects,
+    primaryProject: detectedProjects[0] || null,
     path: convDir,
   }
 }
@@ -120,6 +173,7 @@ function searchAntigravityConversations(query = '', options = {}) {
         summary.title,
         ...summary.recentMessages,
         ...summary.artifacts,
+        ...(summary.detectedProjects || []).map((p) => `${p.name} ${p.path}`),
       ]
         .join(' ')
         .toLowerCase()

@@ -521,6 +521,33 @@ function setupIpc() {
     return getAntigravityConversation(id)
   })
 
+  ipcMain.handle('pf:select-project-from-conversation', (_e, { conversationId, projectPath }) => {
+    const conv = conversationId
+      ? getAntigravityConversation(conversationId) || searchAntigravityConversations(conversationId, { limit: 1 })[0]
+      : null
+    const targetPath = projectPath || conv?.primaryProject?.path
+    if (!targetPath) {
+      return {
+        ok: false,
+        error: conv
+          ? 'No project folder path was found inside that Antigravity conversation.'
+          : 'No matching Antigravity conversation found for that ID.',
+      }
+    }
+    const info = inspectProject(targetPath)
+    if (!info) {
+      return { ok: false, error: `Project folder not found on disk: ${targetPath}` }
+    }
+    info.manual = true
+    store.upsertProject(info)
+    store.updateConfig({
+      activeProjectId: info.id,
+      activeConversationId: conv?.id || null,
+    })
+    broadcastState()
+    return { ok: true, project: info, conversation: conv }
+  })
+
   ipcMain.handle('pf:test-provider', async (_e, { providerId, cfg }) => {
     return testProvider(providerId, cfg)
   })
