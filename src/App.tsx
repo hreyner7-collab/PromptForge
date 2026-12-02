@@ -20,8 +20,9 @@ import {
   Moon,
   Terminal,
   Wand2,
+  Download,
 } from 'lucide-react'
-import type { AppState, Profile } from './types'
+import type { AppState, Profile, UpdateInfo, UpdateProgress } from './types'
 import { DiffView } from './components/DiffView'
 import { QuickPanel } from './components/QuickPanel'
 import { ResultPopover } from './components/ResultPopover'
@@ -57,6 +58,13 @@ export const App: React.FC = () => {
   // History search
   const [historyQuery, setHistoryQuery] = useState('')
 
+  // Auto-updater state
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null)
+  const [updateErr, setUpdateErr] = useState('')
+
   useEffect(() => {
     window.promptforge.getState().then((s) => {
       setState(s)
@@ -71,9 +79,17 @@ export const App: React.FC = () => {
         setTab(t as Tab)
       }
     })
+    const offAvail = window.promptforge.onUpdateAvailable((info) => {
+      setUpdateInfo(info)
+    })
+    const offProg = window.promptforge.onUpdateProgress((prog) => {
+      setUpdateProgress(prog)
+    })
     return () => {
       offState()
       offTab()
+      offAvail()
+      offProg()
     }
   }, [])
 
@@ -148,6 +164,33 @@ export const App: React.FC = () => {
     }))
   }
 
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true)
+    setUpdateErr('')
+    try {
+      const info = await window.promptforge.checkForUpdates()
+      setUpdateInfo(info)
+      if (info.status === 'error') setUpdateErr(info.error || 'Could not check for updates.')
+    } catch (err: any) {
+      setUpdateErr(err?.message || String(err))
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.downloadUrl || installingUpdate) return
+    setInstallingUpdate(true)
+    setUpdateErr('')
+    setUpdateProgress({ received: 0, total: updateInfo.assetSize || 0, percent: 0 })
+    try {
+      await window.promptforge.installUpdate(updateInfo.downloadUrl, updateInfo.assetName || '')
+    } catch (err: any) {
+      setUpdateErr(err?.message || String(err))
+      setInstallingUpdate(false)
+    }
+  }
+
   const filteredHistory = state.history.filter((h) => {
     if (!historyQuery.trim()) return true
     const q = historyQuery.toLowerCase()
@@ -171,6 +214,15 @@ export const App: React.FC = () => {
           <span style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 500 }}>
             v{state.version}
           </span>
+          {updateInfo?.status === 'available' && (
+            <button
+              className="btn sm primary"
+              style={{ padding: '2px 9px', fontSize: 11, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              onClick={() => setTab('settings')}
+            >
+              <Download size={11} /> Update v{updateInfo.latestVersion}
+            </button>
+          )}
         </div>
 
         <div className="titlebar-controls">
@@ -701,7 +753,95 @@ export const App: React.FC = () => {
               <div className="page-header">
                 <div>
                   <h1 className="page-title">Settings</h1>
-                  <p className="page-subtitle">Configure global hotkeys, AI coding app detection, and Windows startup.</p>
+                  <p className="page-subtitle">
+                    Updates, global hotkeys, AI coding app detection, and Windows startup.
+                  </p>
+                </div>
+              </div>
+
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <div>
+                    <strong style={{ fontSize: 14 }}>App Updates</strong>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Current version: <strong style={{ color: 'var(--text)' }}>v{state.version}</strong> · Updates
+                      download directly from GitHub Releases.
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button className="btn" onClick={handleCheckUpdates} disabled={checkingUpdate || installingUpdate}>
+                      {checkingUpdate ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                      {checkingUpdate ? 'Checking...' : 'Check for Updates'}
+                    </button>
+                    {updateInfo?.status === 'available' && updateInfo.downloadUrl && (
+                      <button className="btn primary" onClick={handleInstallUpdate} disabled={installingUpdate}>
+                        {installingUpdate ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                        {installingUpdate
+                          ? `Downloading ${updateProgress?.percent ?? 0}%`
+                          : `Install v${updateInfo.latestVersion}`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {installingUpdate && updateProgress && (
+                  <div
+                    style={{
+                      width: '100%',
+                      height: 6,
+                      borderRadius: 999,
+                      background: 'var(--bg-hover)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${updateProgress.percent}%`,
+                        height: '100%',
+                        background: 'linear-gradient(90deg, var(--accent), var(--accent-2))',
+                        transition: 'width 0.15s ease',
+                      }}
+                    />
+                  </div>
+                )}
+
+                {updateErr && <div className="status-banner err">{updateErr}</div>}
+
+                {updateInfo?.status === 'up-to-date' && !updateErr && (
+                  <div className="status-banner ok">
+                    <span>You&apos;re up to date on PromptForge v{state.version}.</span>
+                  </div>
+                )}
+
+                {updateInfo?.status === 'available' && !updateErr && (
+                  <div className="status-banner ok">
+                    <span>
+                      PromptForge <strong>v{updateInfo.latestVersion}</strong> is ready to install! Click{' '}
+                      <strong>Install v{updateInfo.latestVersion}</strong> to download and update automatically.
+                    </span>
+                    {updateInfo.releaseUrl && (
+                      <button
+                        className="btn sm"
+                        onClick={() => window.promptforge.openExternal(updateInfo.releaseUrl!)}
+                      >
+                        <ExternalLink size={12} /> Notes
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="toggle-row" style={{ paddingBottom: 0 }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>Check for Updates Automatically on Startup</strong>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Shows an update badge in the titlebar whenever a newer GitHub release is available.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={state.config.autoCheckUpdates !== false}
+                    onChange={(e) => window.promptforge.updateConfig({ autoCheckUpdates: e.target.checked })}
+                  />
                 </div>
               </div>
 

@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url)
 const { detectProfileForApp, BUILTIN_PROFILES } = require('../electron/profiles.cjs')
 const { cleanModelOutput, pickBestChatModel, localRuleEnhance, enhanceText, PROVIDER_DEFAULTS } = require('../electron/providers.cjs')
 const { JsonStore } = require('../electron/store.cjs')
+const { compareVersions, parseLatestRelease } = require('../electron/updater.cjs')
 
 test('detectProfileForApp routes coding apps to the right profiles', () => {
   assert.equal(detectProfileForApp({ processName: 'Antigravity.exe', windowTitle: 'Workspace' }), 'antigravity')
@@ -61,6 +62,34 @@ test('pickBestChatModel skips audio/guard models and picks active Groq chat mode
     'openai/gpt-oss-120b',
   ])
   assert.equal(picked, 'openai/gpt-oss-120b')
+})
+
+test('updater compares semver versions and parses GitHub release assets', () => {
+  assert.equal(compareVersions('1.0.3', '1.0.2'), 1)
+  assert.equal(compareVersions('v1.0.2', '1.0.2'), 0)
+  assert.equal(compareVersions('1.0.1', '1.0.2'), -1)
+
+  const parsed = parseLatestRelease(
+    {
+      tag_name: 'v1.0.3',
+      html_url: 'https://github.com/hreyner7-collab/PromptForge/releases/tag/v1.0.3',
+      body: 'Auto updater added',
+      assets: [
+        {
+          name: 'PromptForge-Setup-1.0.3.exe',
+          browser_download_url: 'https://github.com/hreyner7-collab/PromptForge/releases/download/v1.0.3/PromptForge-Setup-1.0.3.exe',
+          size: 94000000,
+        },
+      ],
+    },
+    '1.0.2',
+  )
+  assert.equal(parsed.status, 'available')
+  assert.equal(parsed.latestVersion, '1.0.3')
+  assert.equal(parsed.assetName, 'PromptForge-Setup-1.0.3.exe')
+
+  const same = parseLatestRelease({ tag_name: 'v1.0.3', assets: [] }, '1.0.3')
+  assert.equal(same.status, 'up-to-date')
 })
 
 test('JsonStore persists config, custom profiles, and history', () => {

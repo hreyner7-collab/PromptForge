@@ -29,6 +29,7 @@ export interface AppConfig {
   providers: Record<string, ProviderEntry>
   activeProfileId: string
   autoDetectCodingApp: boolean
+  autoCheckUpdates: boolean
   launchAtStartup: boolean
   minimizeToTrayOnClose: boolean
   shortcuts: {
@@ -77,6 +78,24 @@ export interface PanelFocusData {
   targetHwnd: number
 }
 
+export interface UpdateInfo {
+  status: 'available' | 'up-to-date' | 'error'
+  currentVersion: string
+  latestVersion: string
+  releaseUrl?: string
+  releaseNotes?: string
+  assetName?: string
+  downloadUrl?: string
+  assetSize?: number
+  error?: string
+}
+
+export interface UpdateProgress {
+  received: number
+  total: number
+  percent: number
+}
+
 declare global {
   interface Window {
     promptforge: {
@@ -100,8 +119,12 @@ declare global {
       copyText: (text: string) => Promise<boolean>
       replaceInTarget: (text: string, targetHwnd?: number) => Promise<boolean>
       openExternal: (url: string) => Promise<void>
+      checkForUpdates: () => Promise<UpdateInfo>
+      installUpdate: (downloadUrl: string, assetName: string) => Promise<{ ok: boolean; installerPath: string }>
       windowControl: (action: 'minimize' | 'maximize' | 'close' | 'hide') => Promise<void>
       openMainWindow: (tab?: string) => Promise<void>
+      onUpdateProgress: (cb: (data: UpdateProgress) => void) => () => void
+      onUpdateAvailable: (cb: (data: UpdateInfo) => void) => () => void
       onPopoverData: (cb: (data: PopoverData) => void) => () => void
       onStateChanged: (cb: (state: AppState) => void) => () => void
       onNavigateTab: (cb: (tab: string) => void) => () => void

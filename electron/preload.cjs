@@ -14,8 +14,20 @@ contextBridge.exposeInMainWorld('promptforge', {
   copyText: (text) => ipcRenderer.invoke('pf:copy-text', text),
   replaceInTarget: (text, targetHwnd) => ipcRenderer.invoke('pf:replace-in-target', { text, targetHwnd }),
   openExternal: (url) => ipcRenderer.invoke('pf:open-external', url),
+  checkForUpdates: () => ipcRenderer.invoke('pf:check-for-updates'),
+  installUpdate: (downloadUrl, assetName) => ipcRenderer.invoke('pf:install-update', { downloadUrl, assetName }),
   windowControl: (action) => ipcRenderer.invoke('pf:window-control', action),
   openMainWindow: (tab) => ipcRenderer.invoke('pf:open-main-window', tab),
+  onUpdateProgress: (cb) => {
+    const handler = (_e, data) => cb(data)
+    ipcRenderer.on('pf:update-progress', handler)
+    return () => ipcRenderer.removeListener('pf:update-progress', handler)
+  },
+  onUpdateAvailable: (cb) => {
+    const handler = (_e, data) => cb(data)
+    ipcRenderer.on('pf:update-available', handler)
+    return () => ipcRenderer.removeListener('pf:update-available', handler)
+  },
   onPopoverData: (cb) => {
     const handler = (_e, data) => cb(data)
     ipcRenderer.on('pf:popover-data', handler)

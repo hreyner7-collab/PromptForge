@@ -19,6 +19,7 @@ const { JsonStore } = require('./store.cjs')
 const { PROVIDER_DEFAULTS, enhanceText, testProvider, listOllamaModels } = require('./providers.cjs')
 const { detectProfileForApp } = require('./profiles.cjs')
 const { getForegroundAppInfo, sendCopyShortcut, focusAndPaste } = require('./win-automation.cjs')
+const { checkForUpdates, downloadUpdateInstaller, launchInstallerAndQuit } = require('./updater.cjs')
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -464,6 +465,21 @@ function setupIpc() {
     }
   })
 
+  ipcMain.handle('pf:check-for-updates', async () => {
+    return checkForUpdates(app.getVersion())
+  })
+
+  ipcMain.handle('pf:install-update', async (event, { downloadUrl, assetName }) => {
+    const installerPath = await downloadUpdateInstaller(downloadUrl, assetName, (progress) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('pf:update-progress', progress)
+      }
+    })
+    isQuitting = true
+    launchInstallerAndQuit(installerPath, app)
+    return { ok: true, installerPath }
+  })
+
   ipcMain.handle('pf:open-main-window', (_e, tab) => {
     const win = createMainWindow()
     if (tab) {
@@ -516,6 +532,15 @@ app.whenReady().then(async () => {
   createPanelWindow()
   createPopoverWindow()
   registerShortcuts()
+
+  if (store.getConfig().autoCheckUpdates !== false) {
+    setTimeout(async () => {
+      const info = await checkForUpdates(app.getVersion())
+      if (info.status === 'available' && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('pf:update-available', info)
+      }
+    }, 5000)
+  }
 })
 
 app.on('before-quit', () => {

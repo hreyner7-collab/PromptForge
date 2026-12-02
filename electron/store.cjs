@@ -20,6 +20,7 @@ function buildDefaultConfig() {
     providers,
     activeProfileId: 'claude-code',
     autoDetectCodingApp: true,
+    autoCheckUpdates: true,
     launchAtStartup: false,
     minimizeToTrayOnClose: true,
     shortcuts: {
