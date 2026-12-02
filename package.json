@@ -1,7 +1,7 @@
 {
   "name": "promptforge",
   "productName": "PromptForge",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Free, open-source, system-wide AI prompt enhancer for Windows — built for Claude Code, Antigravity, Cursor, and everyday writing.",
   "main": "electron/main.cjs",
   "license": "MIT",

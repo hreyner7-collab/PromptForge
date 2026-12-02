@@ -109,9 +109,11 @@ test('inspectProject extracts real app name, stack, commits, and builds context 
   const block = buildProjectContextBlock(proj, [
     { projectId: proj.id, profileName: 'Claude Code', original: 'add auto updater to settings' },
   ])
-  assert.match(block, /Project Name: PromptForge/)
+  assert.match(block, /App Name: PromptForge/)
   assert.match(block, /Tech Stack:.*Electron/)
   assert.match(block, /add auto updater to settings/)
+  assert.ok(!block.includes(proj.path), 'Project context should not leak raw local folder path')
+  assert.ok(!/\bv1\.0\.\d+\b/.test(block), 'Project context should not leak release version numbers')
 })
 
 test('antigravity conversation search reads session names from annotations and matches by name or ID', () => {

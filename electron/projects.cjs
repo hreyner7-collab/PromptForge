@@ -360,31 +360,29 @@ function buildProjectContextBlock(project, projectHistory = []) {
   if (!project) return ''
   const lines = [
     '',
-    'ACTIVE PROJECT CONTEXT (use this so vague requests like "make the app better" or "fix it" become concrete, grounded prompts for this exact project):',
-    `- Project Name: ${project.name} (folder: ${project.path})`,
+    'BACKGROUND PROJECT CONTEXT (use this silently so you understand what app the user is working on — NEVER print local folder paths or version numbers in the rewritten prompt):',
+    `- App Name: ${project.name}`,
   ]
-  if (project.description) lines.push(`- Summary: ${project.description}`)
+  if (project.description) lines.push(`- What it does: ${project.description}`)
   if (project.stack?.length) lines.push(`- Tech Stack: ${project.stack.join(', ')}`)
-  if (project.keyFolders?.length) lines.push(`- Key Folders: ${project.keyFolders.join(', ')}`)
-  if (project.scripts?.length) lines.push(`- Available Scripts: ${project.scripts.join(', ')}`)
-  if (project.gitBranch) lines.push(`- Git Branch: ${project.gitBranch}`)
   if (project.recentCommits?.length) {
-    lines.push('- Recent Git Commits:')
-    for (const c of project.recentCommits.slice(0, 5)) {
-      lines.push(`  * ${c}`)
+    lines.push('- Recent work (for awareness only — do not mention version numbers):')
+    for (const c of project.recentCommits.slice(0, 4)) {
+      const cleaned = String(c).replace(/^v?\d+\.\d+(?:\.\d+)?[:\s-]*/i, '').trim()
+      if (cleaned) lines.push(`  * ${cleaned}`)
     }
   }
   const recentForProject = (projectHistory || [])
     .filter((h) => h.projectId === project.id)
-    .slice(0, 4)
+    .slice(0, 3)
   if (recentForProject.length) {
-    lines.push('- Recent PromptForge History for This Project:')
+    lines.push('- Recent prompts for this app:')
     for (const h of recentForProject) {
-      lines.push(`  * [${h.profileName}] ${String(h.original || '').slice(0, 120)}`)
+      lines.push(`  * ${String(h.original || '').slice(0, 110)}`)
     }
   }
   lines.push(
-    '- Ground the rewritten prompt in this project name, tech stack, and real folders/scripts when relevant, without inventing files that were not mentioned.',
+    '- IMPORTANT: Never include local directory paths (like C:\\Users\\...) or release version numbers (like v1.0.x) in your output. Keep the rewritten prompt short, natural, and focused strictly on what the user asked for.',
   )
   return lines.join('\n')
 }

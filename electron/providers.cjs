@@ -93,7 +93,7 @@ function localRuleEnhance(input, profile, project) {
   const ensurePeriod = (s) => (/[.!?]$/.test(s) ? s : `${s}.`)
   const id = profile?.id || 'claude-code'
   const projLine = project
-    ? `Project: ${project.name}${project.stack?.length ? ` (${project.stack.join(', ')})` : ''} — ${project.path}`
+    ? `App: ${project.name}${project.stack?.length ? ` (${project.stack.join(', ')})` : ''}`
     : ''
 
   if (id === 'claude-code' || id === 'antigravity' || id === 'code-general') {
