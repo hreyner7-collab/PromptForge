@@ -316,6 +316,15 @@ async function callOpenAICompatible({ providerId, apiKey, baseUrl, model, system
   return { text: cleanModelOutput(text), model: chosenModel }
 }
 
+const DETAIL_INSTRUCTIONS = {
+  concise:
+    '\nLENGTH & DEPTH: Keep the rewritten prompt concise and tight (roughly 50 to 90 words, 1 short paragraph or 3 brief bullets).',
+  detailed:
+    '\nLENGTH & DEPTH: Write a rich, thorough, well-structured prompt (roughly 140 to 240 words) with clear goals, concrete behavior, practical edge cases, and explicit verification steps.',
+  deep:
+    '\nLENGTH & DEPTH: Write a comprehensive, deep engineering prompt (roughly 250 to 400 words) covering architecture/data flow, concrete UX/behavior details, edge cases & error handling, constraints, and step-by-step verification.',
+}
+
 async function enhanceText({ text, profile, providerConfig, project, projectContext }) {
   const trimmed = String(text || '').trim()
   if (!trimmed) throw new Error('No text provided to enhance.')
@@ -332,9 +341,15 @@ async function enhanceText({ text, profile, providerConfig, project, projectCont
   }
 
   let systemPrompt = profile?.systemPrompt || 'Improve clarity and preserve meaning. Output only the rewritten text.'
-  // Inject project context for coding and custom profiles (skip pure writing profiles like Email/Grammar)
-  if (projectContext && !PLAIN_TEXT_PROFILES.has(profile?.id)) {
-    systemPrompt = `${systemPrompt}\n${projectContext}`
+  // Apply prompt detail depth + project context for coding and custom profiles (skip pure writing profiles like Email/Grammar)
+  if (!PLAIN_TEXT_PROFILES.has(profile?.id)) {
+    const detailKey = providerConfig?.promptDetail || 'detailed'
+    if (DETAIL_INSTRUCTIONS[detailKey]) {
+      systemPrompt = `${systemPrompt}${DETAIL_INSTRUCTIONS[detailKey]}`
+    }
+    if (projectContext) {
+      systemPrompt = `${systemPrompt}\n${projectContext}`
+    }
   }
   let result = ''
   let usedModel = cfg.model || PROVIDER_DEFAULTS[providerId]?.model || 'unknown'

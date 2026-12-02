@@ -526,7 +526,7 @@ function buildProjectContextBlock(project, projectHistory = []) {
     }
   }
   lines.push(
-    '- IMPORTANT: Never include local directory paths (like C:\\Users\\...) or release version numbers (like v1.0.x) in your output. Keep the rewritten prompt short, natural, and focused strictly on what the user asked for.',
+    '- IMPORTANT: Never include local directory paths (like C:\\Users\\...) or release version numbers (like v1.0.x) in your output. Use this context to make the rewritten prompt richer, more accurate, and tailored to the app.',
   )
   return lines.join('\n')
 }

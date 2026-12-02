@@ -19,6 +19,7 @@ function buildDefaultConfig() {
     activeProvider: 'local-rules',
     providers,
     activeProfileId: 'claude-code',
+    promptDetail: 'detailed',
     activeProjectId: null,
     activeConversationId: null,
     projects: [],

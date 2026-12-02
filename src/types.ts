@@ -73,6 +73,7 @@ export interface AppConfig {
   activeProvider: string
   providers: Record<string, ProviderEntry>
   activeProfileId: string
+  promptDetail?: 'concise' | 'detailed' | 'deep'
   activeProjectId: string | null
   activeConversationId: string | null
   projects: ProjectInfo[]

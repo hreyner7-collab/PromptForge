@@ -403,7 +403,22 @@ export const App: React.FC = () => {
                     <kbd>Ctrl+Shift+E</kbd> in any app.
                   </p>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <select
+                    className="field"
+                    style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5 }}
+                    value={state.config.promptDetail || 'detailed'}
+                    onChange={(e) =>
+                      window.promptforge.updateConfig({
+                        promptDetail: e.target.value as 'concise' | 'detailed' | 'deep',
+                      })
+                    }
+                    title="Control how detailed and long your enhanced prompts should be"
+                  >
+                    <option value="concise">Length: Concise</option>
+                    <option value="detailed">Length: Detailed</option>
+                    <option value="deep">Length: Deep Spec</option>
+                  </select>
                   <select
                     className="field"
                     style={{ width: 'auto', maxWidth: 210, padding: '6px 10px', fontSize: 12.5 }}
