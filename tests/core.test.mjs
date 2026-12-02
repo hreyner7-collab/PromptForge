@@ -1,0 +1,81 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const { detectProfileForApp, BUILTIN_PROFILES } = require('../electron/profiles.cjs')
+const { cleanModelOutput, localRuleEnhance, enhanceText } = require('../electron/providers.cjs')
+const { JsonStore } = require('../electron/store.cjs')
+
+test('detectProfileForApp routes coding apps to the right profiles', () => {
+  assert.equal(detectProfileForApp({ processName: 'Antigravity.exe', windowTitle: 'Workspace' }), 'antigravity')
+  assert.equal(detectProfileForApp({ processName: 'WindowsTerminal.exe', windowTitle: 'claude' }), 'claude-code')
+  assert.equal(detectProfileForApp({ processName: 'Code.exe', windowTitle: 'app.ts - VS Code' }), 'code-general')
+  assert.equal(detectProfileForApp({ processName: 'notepad.exe', windowTitle: 'notes.txt' }, 'grammar'), 'grammar')
+})
+
+test('cleanModelOutput strips wrapping code fences and quotes', () => {
+  assert.equal(cleanModelOutput('```markdown\nGoal: Fix bug.\n```'), 'Goal: Fix bug.')
+  assert.equal(cleanModelOutput('"Fix login flow"'), 'Fix login flow')
+})
+
+test('localRuleEnhance formats Claude Code, Bug Fix, and Email prompts cleanly', () => {
+  const cc = localRuleEnhance('add dark mode toggle', { id: 'claude-code' })
+  assert.match(cc, /Goal: Add dark mode toggle\./)
+  assert.match(cc, /Verification \(Claude Code\):/)
+
+  const bug = localRuleEnhance('crash on empty form', { id: 'bug-fix' })
+  assert.match(bug, /Issue: Crash on empty form\./)
+  assert.match(bug, /root cause/i)
+
+  const email = localRuleEnhance('tell team release is ready friday', { id: 'email' })
+  assert.match(email, /^Subject: Tell team release is ready friday/m)
+})
+
+test('enhanceText works out of the box with local-rules provider', async () => {
+  const profile = BUILTIN_PROFILES.find((p) => p.id === 'antigravity')
+  const res = await enhanceText({
+    text: 'build windows exe installer',
+    profile,
+    providerConfig: { activeProvider: 'local-rules', providers: {} },
+  })
+  assert.equal(res.providerId, 'local-rules')
+  assert.match(res.result, /Antigravity/)
+})
+
+test('JsonStore persists config, custom profiles, and history', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'promptforge-test-'))
+  try {
+    const store = new JsonStore(tmpDir)
+    store.updateConfig({ theme: 'light', activeProfileId: 'antigravity' })
+    store.upsertProfile({
+      id: 'my-custom',
+      name: 'My Custom',
+      systemPrompt: 'Rewrite cleanly.',
+    })
+    store.addHistory({
+      original: 'hi',
+      enhanced: 'Hello.',
+      profileId: 'grammar',
+      profileName: 'Grammar',
+      providerId: 'local-rules',
+      model: 'built-in',
+    })
+
+    const reloaded = new JsonStore(tmpDir)
+    assert.equal(reloaded.getConfig().theme, 'light')
+    assert.equal(reloaded.getConfig().activeProfileId, 'antigravity')
+    assert.ok(reloaded.getAllProfiles().some((p) => p.id === 'my-custom'))
+    assert.equal(reloaded.getHistory().length, 1)
+
+    reloaded.deleteProfile('my-custom')
+    assert.ok(!reloaded.getAllProfiles().some((p) => p.id === 'my-custom'))
+    reloaded.clearHistory()
+    assert.equal(reloaded.getHistory().length, 0)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})

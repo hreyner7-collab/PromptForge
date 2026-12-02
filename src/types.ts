@@ -1,0 +1,111 @@
+export interface Profile {
+  id: string
+  name: string
+  category: string
+  badge: string
+  description: string
+  systemPrompt: string
+  builtin?: boolean
+}
+
+export interface ProviderEntry {
+  baseUrl: string
+  model: string
+  apiKey: string
+}
+
+export interface ProviderMeta {
+  label: string
+  baseUrl: string
+  model: string
+  needsKey: boolean
+  signupUrl: string
+  note: string
+}
+
+export interface AppConfig {
+  theme: 'dark' | 'light'
+  activeProvider: string
+  providers: Record<string, ProviderEntry>
+  activeProfileId: string
+  autoDetectCodingApp: boolean
+  launchAtStartup: boolean
+  minimizeToTrayOnClose: boolean
+  shortcuts: {
+    togglePanel: string
+    enhanceSelection: string
+  }
+  customProfiles: Profile[]
+  profileOverrides: Record<string, Partial<Profile>>
+}
+
+export interface HistoryItem {
+  id: string
+  timestamp: string
+  original: string
+  enhanced: string
+  profileId: string
+  profileName: string
+  providerId: string
+  model: string
+  targetApp?: string
+}
+
+export interface AppState {
+  version: string
+  config: AppConfig
+  profiles: Profile[]
+  history: HistoryItem[]
+  providerDefaults: Record<string, ProviderMeta>
+}
+
+export interface PopoverData {
+  status: 'loading' | 'done' | 'error'
+  original: string
+  enhanced: string
+  error: string
+  profileId: string
+  targetApp: string
+  targetHwnd: number
+  providerId?: string
+  model?: string
+}
+
+export interface PanelFocusData {
+  suggestedProfileId: string
+  targetApp: string
+  targetHwnd: number
+}
+
+declare global {
+  interface Window {
+    promptforge: {
+      getState: () => Promise<AppState>
+      updateConfig: (patch: Partial<AppConfig>) => Promise<AppConfig>
+      upsertProfile: (profile: Partial<Profile>) => Promise<Profile[]>
+      deleteProfile: (id: string) => Promise<Profile[]>
+      enhance: (payload: { text: string; profileId?: string; targetApp?: string }) => Promise<{
+        enhanced: string
+        profileId: string
+        profileName: string
+        providerId: string
+        model: string
+      }>
+      testProvider: (
+        providerId: string,
+        cfg: ProviderEntry,
+      ) => Promise<{ ok: boolean; latencyMs: number; message: string; models?: string[] }>
+      listOllamaModels: (baseUrl?: string) => Promise<{ ok: boolean; models: string[]; error?: string }>
+      clearHistory: () => Promise<HistoryItem[]>
+      copyText: (text: string) => Promise<boolean>
+      replaceInTarget: (text: string, targetHwnd?: number) => Promise<boolean>
+      openExternal: (url: string) => Promise<void>
+      windowControl: (action: 'minimize' | 'maximize' | 'close' | 'hide') => Promise<void>
+      openMainWindow: (tab?: string) => Promise<void>
+      onPopoverData: (cb: (data: PopoverData) => void) => () => void
+      onStateChanged: (cb: (state: AppState) => void) => () => void
+      onNavigateTab: (cb: (tab: string) => void) => () => void
+      onPanelFocus: (cb: (data: PanelFocusData) => void) => () => void
+    }
+  }
+}

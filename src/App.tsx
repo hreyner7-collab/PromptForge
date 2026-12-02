@@ -1,0 +1,758 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Sparkles,
+  Layers,
+  Cpu,
+  History,
+  Settings,
+  Copy,
+  Check,
+  GitCompare,
+  Minus,
+  Square,
+  X,
+  Plus,
+  Trash2,
+  ExternalLink,
+  RefreshCw,
+  Loader2,
+  Sun,
+  Moon,
+  Terminal,
+  Wand2,
+} from 'lucide-react'
+import type { AppState, Profile } from './types'
+import { DiffView } from './components/DiffView'
+import { QuickPanel } from './components/QuickPanel'
+import { ResultPopover } from './components/ResultPopover'
+
+type Tab = 'enhance' | 'profiles' | 'providers' | 'history' | 'settings'
+
+const SAMPLE_PROMPTS: Record<string, string> = {
+  'claude-code': 'add dark mode toggle to settings page and save it in localstorage make sure tests pass',
+  antigravity: 'fix the slow startup on windows and make sure the exe installer still works on github',
+  'bug-fix': 'app crashes with TypeError cannot read properties of undefined when clicking save on empty form',
+}
+
+export const App: React.FC = () => {
+  const [state, setState] = useState<AppState | null>(null)
+  const [tab, setTab] = useState<Tab>('enhance')
+  const mode = window.location.hash.replace('#', '') || 'main'
+
+  // Enhance Studio state
+  const [input, setInput] = useState('')
+  const [output, setOutput] = useState('')
+  const [showDiff, setShowDiff] = useState(false)
+  const [enhancing, setEnhancing] = useState(false)
+  const [enhanceErr, setEnhanceErr] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  // Profile editor state
+  const [editingProfile, setEditingProfile] = useState<Partial<Profile> | null>(null)
+
+  // Provider test state
+  const [testResult, setTestResult] = useState<Record<string, { ok: boolean; message: string; testing?: boolean }>>({})
+  const [ollamaModels, setOllamaModels] = useState<string[]>([])
+
+  // History search
+  const [historyQuery, setHistoryQuery] = useState('')
+
+  useEffect(() => {
+    window.promptforge.getState().then((s) => {
+      setState(s)
+      document.documentElement.className = s.config.theme || 'dark'
+    })
+    const offState = window.promptforge.onStateChanged((s) => {
+      setState(s)
+      document.documentElement.className = s.config.theme || 'dark'
+    })
+    const offTab = window.promptforge.onNavigateTab((t) => {
+      if (['enhance', 'profiles', 'providers', 'history', 'settings'].includes(t)) {
+        setTab(t as Tab)
+      }
+    })
+    return () => {
+      offState()
+      offTab()
+    }
+  }, [])
+
+  if (!state) return null
+  if (mode === 'panel') return <QuickPanel state={state} />
+  if (mode === 'popover') return <ResultPopover state={state} />
+
+  const activeProfile =
+    state.profiles.find((p) => p.id === state.config.activeProfileId) || state.profiles[0]
+  const activeProviderMeta = state.providerDefaults[state.config.activeProvider]
+
+  const runEnhance = async () => {
+    if (!input.trim() || enhancing) return
+    setEnhancing(true)
+    setEnhanceErr('')
+    try {
+      const res = await window.promptforge.enhance({
+        text: input,
+        profileId: activeProfile.id,
+        targetApp: 'PromptForge Studio',
+      })
+      setOutput(res.enhanced)
+    } catch (err: any) {
+      setEnhanceErr(err?.message || String(err))
+    } finally {
+      setEnhancing(false)
+    }
+  }
+
+  const updateProviderField = (providerId: string, field: 'baseUrl' | 'model' | 'apiKey', value: string) => {
+    window.promptforge.updateConfig({
+      providers: {
+        ...state.config.providers,
+        [providerId]: {
+          ...state.config.providers[providerId],
+          [field]: value,
+        },
+      },
+    })
+  }
+
+  const handleTestProvider = async (providerId: string) => {
+    setTestResult((prev) => ({ ...prev, [providerId]: { ok: true, message: 'Testing...', testing: true } }))
+    const res = await window.promptforge.testProvider(providerId, state.config.providers[providerId])
+    if (res.models) setOllamaModels(res.models)
+    setTestResult((prev) => ({ ...prev, [providerId]: { ok: res.ok, message: res.message, testing: false } }))
+  }
+
+  const scanOllama = async () => {
+    const res = await window.promptforge.listOllamaModels(state.config.providers.ollama?.baseUrl)
+    if (res.ok) {
+      setOllamaModels(res.models)
+      if (res.models.length > 0) {
+        updateProviderField('ollama', 'model', res.models[0])
+      }
+    }
+    setTestResult((prev) => ({
+      ...prev,
+      ollama: {
+        ok: res.ok && res.models.length > 0,
+        message: res.ok
+          ? res.models.length
+            ? `Found ${res.models.length} Ollama model(s)`
+            : 'Ollama running, but no models installed. Run: ollama pull llama3.2'
+          : res.error || 'Ollama not detected',
+      },
+    }))
+  }
+
+  const filteredHistory = state.history.filter((h) => {
+    if (!historyQuery.trim()) return true
+    const q = historyQuery.toLowerCase()
+    return (
+      h.original.toLowerCase().includes(q) ||
+      h.enhanced.toLowerCase().includes(q) ||
+      h.profileName.toLowerCase().includes(q)
+    )
+  })
+
+  return (
+    <div className="app-shell">
+      {/* Custom Frameless Titlebar */}
+      <header className="titlebar">
+        <div className="titlebar-brand">
+          <div className="brand-mark">
+            <Sparkles size={14} />
+          </div>
+          <span>PromptForge</span>
+          <span className="free-pill">100% Free &amp; Open Source</span>
+          <span style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 500 }}>
+            v{state.version}
+          </span>
+        </div>
+
+        <div className="titlebar-controls">
+          <button
+            className="win-btn"
+            title="Toggle Dark / Light Theme"
+            onClick={() =>
+              window.promptforge.updateConfig({
+                theme: state.config.theme === 'dark' ? 'light' : 'dark',
+              })
+            }
+          >
+            {state.config.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+          <button className="win-btn" onClick={() => window.promptforge.windowControl('minimize')} title="Minimize">
+            <Minus size={14} />
+          </button>
+          <button className="win-btn" onClick={() => window.promptforge.windowControl('maximize')} title="Maximize">
+            <Square size={12} />
+          </button>
+          <button
+            className="win-btn close"
+            onClick={() => window.promptforge.windowControl('close')}
+            title="Close (minimize to tray)"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        {/* Sidebar */}
+        <aside className="sidebar">
+          <button className={`nav-item ${tab === 'enhance' ? 'active' : ''}`} onClick={() => setTab('enhance')}>
+            <Wand2 size={16} /> Enhance Studio
+          </button>
+          <button className={`nav-item ${tab === 'profiles' ? 'active' : ''}`} onClick={() => setTab('profiles')}>
+            <Layers size={16} /> Profiles
+          </button>
+          <button className={`nav-item ${tab === 'providers' ? 'active' : ''}`} onClick={() => setTab('providers')}>
+            <Cpu size={16} /> Free AI Providers
+          </button>
+          <button className={`nav-item ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>
+            <History size={16} /> History
+          </button>
+          <button className={`nav-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
+            <Settings size={16} /> Settings
+          </button>
+
+          <div className="sidebar-footer">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text)', fontWeight: 600 }}>
+              <Terminal size={13} /> Global Hotkeys
+            </div>
+            <div className="kbd-row">
+              <span>Quick Panel</span>
+              <kbd>{state.config.shortcuts.togglePanel.replace('CommandOrControl', 'Ctrl')}</kbd>
+            </div>
+            <div className="kbd-row">
+              <span>Enhance Selection</span>
+              <kbd>{state.config.shortcuts.enhanceSelection.replace('CommandOrControl', 'Ctrl')}</kbd>
+            </div>
+            <div
+              style={{
+                marginTop: 4,
+                paddingTop: 6,
+                borderTop: '1px solid var(--border)',
+                fontSize: 11,
+                color: 'var(--text-subtle)',
+              }}
+            >
+              Engine: <strong style={{ color: 'var(--text)' }}>{activeProviderMeta?.label.split(' ')[0]}</strong>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="content">
+          {tab === 'enhance' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">Enhance Studio</h1>
+                  <p className="page-subtitle">
+                    Craft sharper prompts for Claude Code, Antigravity, Cursor, or everyday writing — or press{' '}
+                    <kbd>Ctrl+Shift+E</kbd> in any app.
+                  </p>
+                </div>
+                <button className="btn sm" onClick={() => setTab('providers')}>
+                  <Cpu size={14} /> {activeProviderMeta?.label || state.config.activeProvider}
+                </button>
+              </div>
+
+              <div className="chip-row">
+                {state.profiles.map((p) => (
+                  <button
+                    key={p.id}
+                    className={`chip ${activeProfile.id === p.id ? 'active' : ''}`}
+                    onClick={() => window.promptforge.updateConfig({ activeProfileId: p.id })}
+                  >
+                    {p.name}
+                    <span style={{ fontSize: 10.5, opacity: 0.7 }}>{p.badge}</span>
+                  </button>
+                ))}
+              </div>
+
+              {enhanceErr && (
+                <div className="status-banner err">
+                  <span>{enhanceErr}</span>
+                  <button className="btn sm" onClick={() => setTab('providers')}>
+                    Check Provider
+                  </button>
+                </div>
+              )}
+
+              <div className="split-grid">
+                <section className="pane">
+                  <div className="pane-head">
+                    <span>Rough Input</span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {SAMPLE_PROMPTS[activeProfile.id] && (
+                        <button
+                          className="btn sm"
+                          onClick={() => setInput(SAMPLE_PROMPTS[activeProfile.id])}
+                        >
+                          Try Sample
+                        </button>
+                      )}
+                      {input && (
+                        <button className="btn sm" onClick={() => setInput('')}>
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    className="editor"
+                    placeholder={`Write a rough ${activeProfile.name} prompt... (Ctrl+Enter to enhance)`}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault()
+                        runEnhance()
+                      }
+                    }}
+                  />
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderTop: '1px solid var(--border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>
+                      {input.length} chars · {activeProfile.description}
+                    </span>
+                    <button className="btn primary" onClick={runEnhance} disabled={enhancing || !input.trim()}>
+                      {enhancing ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
+                      {enhancing ? 'Enhancing...' : 'Enhance Prompt'}
+                    </button>
+                  </div>
+                </section>
+
+                <section className="pane">
+                  <div className="pane-head">
+                    <span>Enhanced Output ({activeProfile.name})</span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className={`btn sm ${showDiff ? 'primary' : ''}`}
+                        onClick={() => setShowDiff((v) => !v)}
+                        disabled={!output}
+                      >
+                        <GitCompare size={13} /> Diff
+                      </button>
+                      <button
+                        className="btn sm"
+                        disabled={!output}
+                        onClick={async () => {
+                          await window.promptforge.copyText(output)
+                          setCopied(true)
+                          setTimeout(() => setCopied(false), 1200)
+                        }}
+                      >
+                        {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="output-body">
+                    {enhancing ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-muted)' }}>
+                        <Loader2 size={16} className="spin" /> Forging your prompt...
+                      </div>
+                    ) : (
+                      <DiffView original={input} enhanced={output} showDiff={showDiff} />
+                    )}
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+
+          {tab === 'profiles' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">Prompt Profiles</h1>
+                  <p className="page-subtitle">
+                    Customize built-in Claude Code / Antigravity prompts or create your own reusable profiles.
+                  </p>
+                </div>
+                <button
+                  className="btn primary"
+                  onClick={() =>
+                    setEditingProfile({
+                      name: '',
+                      badge: 'Custom',
+                      description: '',
+                      systemPrompt: '',
+                    })
+                  }
+                >
+                  <Plus size={15} /> New Profile
+                </button>
+              </div>
+
+              {editingProfile && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10 }}>
+                    <label className="field-label">
+                      Profile Name
+                      <input
+                        className="field"
+                        value={editingProfile.name || ''}
+                        onChange={(e) => setEditingProfile({ ...editingProfile, name: e.target.value })}
+                        placeholder="e.g. React Refactor"
+                      />
+                    </label>
+                    <label className="field-label">
+                      Badge
+                      <input
+                        className="field"
+                        value={editingProfile.badge || ''}
+                        onChange={(e) => setEditingProfile({ ...editingProfile, badge: e.target.value })}
+                        placeholder="AI Coding"
+                      />
+                    </label>
+                  </div>
+                  <label className="field-label">
+                    Short Description
+                    <input
+                      className="field"
+                      value={editingProfile.description || ''}
+                      onChange={(e) => setEditingProfile({ ...editingProfile, description: e.target.value })}
+                      placeholder="What does this profile optimize for?"
+                    />
+                  </label>
+                  <label className="field-label">
+                    System Instructions
+                    <textarea
+                      className="editor"
+                      rows={6}
+                      value={editingProfile.systemPrompt || ''}
+                      onChange={(e) => setEditingProfile({ ...editingProfile, systemPrompt: e.target.value })}
+                      placeholder="Describe how the AI should rewrite the user's prompt..."
+                    />
+                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <button className="btn" onClick={() => setEditingProfile(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      className="btn primary"
+                      disabled={!editingProfile.name?.trim() || !editingProfile.systemPrompt?.trim()}
+                      onClick={async () => {
+                        await window.promptforge.upsertProfile(editingProfile)
+                        setEditingProfile(null)
+                      }}
+                    >
+                      Save Profile
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="provider-grid">
+                {state.profiles.map((p) => (
+                  <div key={p.id} className="provider-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <strong style={{ fontSize: 14 }}>{p.name}</strong>
+                      <span className="badge">{p.badge}</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                      {p.description}
+                    </p>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 6 }}>
+                      <button className="btn sm" onClick={() => setEditingProfile(p)}>
+                        Edit
+                      </button>
+                      <button
+                        className="btn sm"
+                        onClick={() => {
+                          window.promptforge.updateConfig({ activeProfileId: p.id })
+                          setTab('enhance')
+                        }}
+                      >
+                        Use
+                      </button>
+                      {!p.builtin && (
+                        <button
+                          className="btn sm danger"
+                          onClick={() => window.promptforge.deleteProfile(p.id)}
+                          title="Delete custom profile"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {tab === 'providers' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">Free AI Providers</h1>
+                  <p className="page-subtitle">
+                    Zero subscription, zero paywall. Run locally with Ollama, use free cloud tiers (Gemini / Groq /
+                    OpenRouter), or use the instant offline formatter.
+                  </p>
+                </div>
+                <button className="btn sm" onClick={scanOllama}>
+                  <RefreshCw size={13} /> Detect Local Ollama
+                </button>
+              </div>
+
+              <div className="provider-grid">
+                {Object.entries(state.providerDefaults).map(([id, meta]) => {
+                  const cfg = state.config.providers[id] || { baseUrl: meta.baseUrl, model: meta.model, apiKey: '' }
+                  const isActive = state.config.activeProvider === id
+                  const status = testResult[id]
+                  return (
+                    <div key={id} className={`provider-card ${isActive ? 'selected' : ''}`}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <strong style={{ fontSize: 14 }}>{meta.label}</strong>
+                        <button
+                          className={`btn sm ${isActive ? 'primary' : ''}`}
+                          onClick={() => window.promptforge.updateConfig({ activeProvider: id })}
+                        >
+                          {isActive ? 'Active' : 'Select'}
+                        </button>
+                      </div>
+                      <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                        {meta.note}
+                      </p>
+
+                      {id !== 'local-rules' && (
+                        <>
+                          {meta.needsKey && (
+                            <label className="field-label">
+                              API Key (stored locally only)
+                              <input
+                                type="password"
+                                className="field"
+                                value={cfg.apiKey || ''}
+                                onChange={(e) => updateProviderField(id, 'apiKey', e.target.value)}
+                                placeholder="Paste your free API key..."
+                              />
+                            </label>
+                          )}
+                          <label className="field-label">
+                            Model
+                            {id === 'ollama' && ollamaModels.length > 0 ? (
+                              <select
+                                className="field"
+                                value={cfg.model || ollamaModels[0]}
+                                onChange={(e) => updateProviderField(id, 'model', e.target.value)}
+                              >
+                                {ollamaModels.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                className="field"
+                                value={cfg.model || ''}
+                                onChange={(e) => updateProviderField(id, 'model', e.target.value)}
+                              />
+                            )}
+                          </label>
+                          <label className="field-label">
+                            Base URL
+                            <input
+                              className="field"
+                              value={cfg.baseUrl || ''}
+                              onChange={(e) => updateProviderField(id, 'baseUrl', e.target.value)}
+                            />
+                          </label>
+                        </>
+                      )}
+
+                      {status && (
+                        <div className={`status-banner ${status.ok ? 'ok' : 'err'}`} style={{ fontSize: 11.5 }}>
+                          {status.message}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 4 }}>
+                        <button
+                          className="btn sm"
+                          disabled={status?.testing}
+                          onClick={() => handleTestProvider(id)}
+                        >
+                          {status?.testing ? <Loader2 size={12} className="spin" /> : null} Test Connection
+                        </button>
+                        {meta.signupUrl && (
+                          <button
+                            className="btn sm"
+                            onClick={() => window.promptforge.openExternal(meta.signupUrl)}
+                          >
+                            <ExternalLink size={12} /> Get Free Key
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          )}
+
+          {tab === 'history' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">History</h1>
+                  <p className="page-subtitle">Your last 100 enhanced prompts, stored locally on your PC.</p>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="field"
+                    style={{ width: 220 }}
+                    placeholder="Search history..."
+                    value={historyQuery}
+                    onChange={(e) => setHistoryQuery(e.target.value)}
+                  />
+                  <button
+                    className="btn danger"
+                    disabled={state.history.length === 0}
+                    onClick={() => window.promptforge.clearHistory()}
+                  >
+                    <Trash2 size={14} /> Clear All
+                  </button>
+                </div>
+              </div>
+
+              {filteredHistory.length === 0 ? (
+                <div className="card" style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                  No history yet. Enhance a prompt in Studio or press <kbd>Ctrl+Shift+E</kbd> in Claude Code /
+                  Antigravity.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {filteredHistory.map((item) => (
+                    <div key={item.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="badge">{item.profileName}</span>
+                          {item.targetApp && (
+                            <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>{item.targetApp}</span>
+                          )}
+                          <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>
+                            {new Date(item.timestamp).toLocaleString()}
+                          </span>
+                        </div>
+                        <button className="btn sm" onClick={() => window.promptforge.copyText(item.enhanced)}>
+                          <Copy size={12} /> Copy Result
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
+                        <strong>Before:</strong> {item.original.slice(0, 180)}
+                        {item.original.length > 180 ? '…' : ''}
+                      </div>
+                      <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{item.enhanced}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'settings' && (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">Settings</h1>
+                  <p className="page-subtitle">Configure global hotkeys, AI coding app detection, and Windows startup.</p>
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="toggle-row">
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>Auto-Detect AI Coding Apps</strong>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Automatically selects <strong>Claude Code</strong> in terminals, <strong>Antigravity</strong> in
+                      Antigravity, and <strong>Code</strong> in VS Code / Cursor.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={state.config.autoDetectCodingApp}
+                    onChange={(e) => window.promptforge.updateConfig({ autoDetectCodingApp: e.target.checked })}
+                  />
+                </div>
+
+                <div className="toggle-row">
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>Minimize to System Tray on Close</strong>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Keep global hotkeys active in the background. Clicking the tray or desktop icon re-opens this
+                      window.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={state.config.minimizeToTrayOnClose}
+                    onChange={(e) => window.promptforge.updateConfig({ minimizeToTrayOnClose: e.target.checked })}
+                  />
+                </div>
+
+                <div className="toggle-row">
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>Start PromptForge with Windows</strong>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Launch automatically when you sign in to Windows.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={state.config.launchAtStartup}
+                    onChange={(e) => window.promptforge.updateConfig({ launchAtStartup: e.target.checked })}
+                  />
+                </div>
+
+                <div className="toggle-row">
+                  <div style={{ flex: 1 }}>
+                    <strong style={{ fontSize: 13.5 }}>Global Shortcuts</strong>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
+                      <label className="field-label">
+                        Quick Enhance Panel
+                        <input
+                          className="field"
+                          value={state.config.shortcuts.togglePanel}
+                          onChange={(e) =>
+                            window.promptforge.updateConfig({
+                              shortcuts: { ...state.config.shortcuts, togglePanel: e.target.value },
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="field-label">
+                        Enhance Selected Text
+                        <input
+                          className="field"
+                          value={state.config.shortcuts.enhanceSelection}
+                          onChange={(e) =>
+                            window.promptforge.updateConfig({
+                              shortcuts: { ...state.config.shortcuts, enhanceSelection: e.target.value },
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}
